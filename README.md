@@ -13,6 +13,7 @@ tern/
 │   ├── redirect/              # hot path: code → 302
 │   └── worker/                # background consumers: URL scanning, cache invalidation
 ├── internal/                  # shared code, importable only from inside this module
+│   ├── config/                # env loading and validation, one struct per binary
 │   ├── link/                  # domain types and rules
 │   ├── shortcode/             # base62 codes from sequence blocks
 │   ├── store/postgres/        # primary for writes, replica for reads
@@ -34,8 +35,6 @@ tern/
 You need Docker with Compose v2. The default stack uses about 2 GB of RAM when idle, most of it ClickHouse, Debezium and Redpanda.
 
 ```bash
-cp .env.example .env        # optional: change ports or passwords
-
 # start
 docker compose -f docker-compose.local.yml up -d
 
@@ -52,7 +51,19 @@ docker compose -f docker-compose.local.yml --profile failover down
 docker compose -f docker-compose.local.yml --profile failover down -v
 ```
 
-If port 5432 is already taken by another Postgres, set `PG_PRIMARY_PORT` and `PG_REPLICA_PORT` in `.env`.
+### Configuration
+
+Each binary reads its settings from environment variables, loaded and validated by `internal/config`. A binary only requires the variables it uses, and it refuses to start with a list of every missing or invalid one.
+
+```bash
+cp .env.example .env.local
+# generate your own short code keys and paste them into TERN_SHORTCODE_KEYS
+openssl rand -hex 16 | sed -E 's/(.{8})(.{8})(.{8})(.{8})/\1,\2,\3,\4/'
+
+make run CMD=api        # loads .env.local, then runs ./cmd/api
+```
+
+`.env.local` is not committed. `.env.example` lists every variable with a comment.
 
 ### What runs
 

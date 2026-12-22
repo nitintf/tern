@@ -4,8 +4,10 @@ COMPOSE  := docker compose -f docker-compose.local.yml
 PKG      ?= ./...
 FUZZ     ?= FuzzRoundTrip
 FUZZTIME ?= 30s
+ENV_FILE ?= .env.local
+CMD      ?= api
 
-.PHONY: help fmt fmt-check lint vet test race fuzz cover tidy check \
+.PHONY: help run fmt fmt-check lint vet test race fuzz cover tidy check \
         up up-failover down reset ps logs
 
 help: ## List targets
@@ -13,6 +15,10 @@ help: ## List targets
 		awk 'BEGIN {FS = ":.*?## "} {printf "  %-12s %s\n", $$1, $$2}'
 
 ## Go
+
+run: ## Run a binary with .env.local loaded: make run CMD=redirect
+	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) not found: cp .env.example $(ENV_FILE)"; exit 1; }
+	set -a && . ./$(ENV_FILE) && set +a && go run ./cmd/$(CMD)
 
 fmt: ## Format code (gofumpt + goimports)
 	golangci-lint fmt ./...
