@@ -13,6 +13,9 @@
     "tombstones.on.delete": "false",
     "transforms": "outbox",
     "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
-    "transforms.outbox.route.topic.replacement": "tern.${routedByValue}"
+    "transforms.outbox.route.topic.replacement": "tern.${routedByValue}",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "io.debezium.converters.BinaryDataConverter",
+    "transforms.outbox.table.fields.additional.placement": "type:header:eventType"
   }
 }

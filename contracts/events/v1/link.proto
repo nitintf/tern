@@ -1,0 +1,54 @@
+// Events about links, published to the Kafka topic tern.link.
+//
+// This file is the contract between the API that writes these events and
+// every consumer that reads them, whatever language it is written in.
+//
+// Rules for changing it, enforced by `make proto-breaking`:
+//   - Add new fields with new numbers. Never reuse or renumber a field.
+//   - To remove a field, delete it and add its number and name to `reserved`.
+//   - A change consumers cannot read safely goes in a new package, events.v2,
+//     published alongside v1 until every consumer has moved.
+syntax = "proto3";
+
+package events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/nitintf/tern/internal/events/v1;eventsv1";
+
+// LinkEvent is the message on the tern.link topic. Exactly one of its
+// fields is set. The message key is the link's code, so all events for one
+// link arrive in order.
+message LinkEvent {
+  oneof event {
+    LinkCreated created = 1;
+    LinkDisabled disabled = 2;
+  }
+}
+
+// LinkCreated is published once, when a link is saved.
+message LinkCreated {
+  Link link = 1;
+}
+
+// LinkDisabled is published once, the first time a link is disabled.
+message LinkDisabled {
+  Link link = 1;
+}
+
+// Link is the state of a link after the change the event describes.
+message Link {
+  // The number the code was made from. Unique, never reused.
+  uint64 id = 1;
+  // The short code, e.g. "ejQ3f0S", or a custom alias.
+  string code = 2;
+  // True when the code is an alias chosen by the user.
+  bool custom = 3;
+  // The destination URL, already validated.
+  string url = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // Unset when the link never expires.
+  google.protobuf.Timestamp expires_at = 6;
+  // Unset while the link is active.
+  google.protobuf.Timestamp disabled_at = 7;
+}
