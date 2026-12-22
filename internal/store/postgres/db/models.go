@@ -10,6 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type IdempotencyKey struct {
+	Key          string
+	RequestHash  []byte
+	StatusCode   *int32
+	ContentType  *string
+	Location     *string
+	ResponseBody []byte
+	CreatedAt    time.Time
+}
+
 // One row per short link. Rules live in internal/link; these constraints are the last line of defence.
 type Link struct {
 	ID         int64
