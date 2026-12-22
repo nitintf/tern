@@ -9,7 +9,10 @@
 // only GetLinkByCode), so tests can pass a tiny fake.
 package store
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var (
 	// ErrNotFound means no link has the requested code.
@@ -22,3 +25,26 @@ var (
 	// internal/shortcode can encode.
 	ErrCodeSpaceExhausted = errors.New("store: code space exhausted")
 )
+
+// SlotStatus describes a replication slot, which Debezium reads the outbox
+// through.
+type SlotStatus struct {
+	// Active is true while Debezium is connected and streaming.
+	Active bool
+	// LagBytes is how much committed WAL Debezium has not confirmed yet.
+	LagBytes int64
+}
+
+// IdempotencyRecord is a stored idempotency key and, once the first
+// request finished, the response it got.
+type IdempotencyRecord struct {
+	Key         string
+	RequestHash []byte
+	// Done is false while the first request is still running.
+	Done        bool
+	StatusCode  int
+	ContentType string
+	Location    string
+	Body        []byte
+	CreatedAt   time.Time
+}

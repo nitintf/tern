@@ -7,28 +7,54 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
-const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
-INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
-VALUES ($1, $2, $3, $4)
+const deleteOutboxBefore = `-- name: DeleteOutboxBefore :execrows
+DELETE FROM outbox
+WHERE id IN (
+    SELECT old.id FROM outbox AS old
+    WHERE old.created_at < $1
+    ORDER BY old.created_at
+    LIMIT $2
+)
 `
 
-type InsertOutboxEventParams struct {
-	AggregateType string
-	AggregateID   string
-	Type          string
-	Payload       []byte
+type DeleteOutboxBeforeParams struct {
+	Before    time.Time
+	BatchSize int32
 }
 
-// Debezium publishes each row to the topic tern.<aggregatetype>,
-// keyed by aggregateid. See migrations/00002_create_outbox.sql.
-func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error {
-	_, err := q.db.Exec(ctx, insertOutboxEvent,
-		arg.AggregateType,
-		arg.AggregateID,
-		arg.Type,
-		arg.Payload,
-	)
-	return err
+// Deletes up to batch_size outbox rows created before the cutoff, oldest
+// first. Small batches keep each delete short, so it never holds locks
+// long. Debezium reads events from the write-ahead log, not from this
+// table, so deleting a row never loses its event.
+func (q *Queries) DeleteOutboxBefore(ctx context.Context, arg DeleteOutboxBeforeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOutboxBefore, arg.Before, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replicationSlotStatus = `-- name: ReplicationSlotStatus :one
+SELECT active::boolean AS active, pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)::bigint AS lag_bytes
+FROM pg_catalog.pg_replication_slots
+WHERE slot_name = $1::text
+`
+
+type ReplicationSlotStatusRow struct {
+	Active   bool
+	LagBytes int64
+}
+
+// Whether the slot's reader (Debezium) is connected, and how many bytes
+// of write-ahead log it has not confirmed yet. Connected with a small,
+// steady lag is healthy. Disconnected, or a lag that keeps growing,
+// means events are not being published.
+func (q *Queries) ReplicationSlotStatus(ctx context.Context, slotName string) (ReplicationSlotStatusRow, error) {
+	row := q.db.QueryRow(ctx, replicationSlotStatus, slotName)
+	var i ReplicationSlotStatusRow
+	err := row.Scan(&i.Active, &i.LagBytes)
+	return i, err
 }
