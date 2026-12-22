@@ -77,6 +77,18 @@ go tool -modfile=tools/buf.mod buf convert contracts --type events.v1.LinkEvent 
 
 The connector uses Debezium's `EventRouter`, which expects the columns `id`, `aggregatetype`, `aggregateid`, `type` and `payload`, and routes each row to the topic `tern.<aggregatetype>`. The credentials in the JSON file match the defaults in `.env.example`; change both together.
 
+The worker deletes outbox rows after `TERN_OUTBOX_RETENTION` and logs Debezium's status each time. A warning that Debezium "is not connected" means events are piling up unpublished.
+
+**Rolling back `00002_create_outbox.sql` while Debezium runs breaks its slot.** The rollback drops `dbz_publication`. Postgres then cannot decode the WAL written before the publication was recreated, and Debezium retries forever with `publication "dbz_publication" does not exist`. To recover locally, drop the slot and register the connector again. Events written in between are lost.
+
+```bash
+curl -X DELETE localhost:8083/connectors/tern-outbox
+docker compose -f docker-compose.local.yml exec pg-primary \
+  psql -U tern -c "select pg_drop_replication_slot('debezium')"
+curl -X POST -H "Content-Type: application/json" \
+  --data @infra/local/debezium/outbox-connector.json localhost:8083/connectors
+```
+
 ## Edge caches
 
 `edge-1` and `edge-2` forward cache misses to the redirect service on your machine at port 8081 (`host.docker.internal:8081`). Until that service runs, they answer 503.
