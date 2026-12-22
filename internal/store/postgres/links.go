@@ -35,29 +35,43 @@ func (s *Store) NextCodeBlock(ctx context.Context) (uint64, error) {
 	return uint64(start), nil // the sequence stays far below 2^63
 }
 
-// CreateLink saves l and a link.created event in one transaction, so the
-// event is published if and only if the link exists.
+// CodeBlockSize returns how many IDs each NextCodeBlock call reserves:
+// the sequence's INCREMENT BY. The allocator reads it here rather than
+// from config, so the two can never disagree.
+func (s *Store) CodeBlockSize(ctx context.Context) (uint64, error) {
+	size, err := db.New(s.primary).CodeBlockSize(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("postgres: code block size: %w", err)
+	}
+	if size <= 0 {
+		return 0, fmt.Errorf("postgres: link_code_seq increments by %d, want a positive number", size)
+	}
+	return uint64(size), nil
+}
+
+// CreateLink saves l and its link.created event in one statement, so the
+// event exists if and only if the link does. One round trip.
+//
+// The event is built from l before the insert, so l is first rounded the
+// way Postgres stores it (microseconds, UTC). The event then matches the
+// saved row exactly.
 func (s *Store) CreateLink(ctx context.Context, l link.Link) (link.Link, error) {
-	var created link.Link
-	err := pgx.BeginFunc(ctx, s.primary, func(tx pgx.Tx) error {
-		q := db.New(tx)
-		row, err := q.InsertLink(ctx, db.InsertLinkParams{
-			ID:        int64(l.ID), // IDs are below 2^40
-			Code:      l.Code,
-			Custom:    l.Custom,
-			URL:       l.URL,
-			CreatedAt: l.CreatedAt,
-			ExpiresAt: l.ExpiresAt,
-		})
-		if err != nil {
-			return err
-		}
-		created = toLink(row)
-		payload, err := events.LinkCreated(created)
-		if err != nil {
-			return err
-		}
-		return insertEvent(ctx, q, events.TypeLinkCreated, created.Code, payload)
+	l = normalize(l)
+	payload, err := events.LinkCreated(l)
+	if err != nil {
+		return link.Link{}, fmt.Errorf("postgres: create link: %w", err)
+	}
+
+	row, err := db.New(s.primary).CreateLink(ctx, db.CreateLinkParams{
+		ID:            int64(l.ID), // IDs are below 2^40
+		Code:          l.Code,
+		Custom:        l.Custom,
+		URL:           l.URL,
+		CreatedAt:     l.CreatedAt,
+		ExpiresAt:     l.ExpiresAt,
+		AggregateType: events.AggregateLink,
+		EventType:     events.TypeLinkCreated,
+		Payload:       payload,
 	})
 	if err != nil {
 		if pgErrCode(err) == codeUniqueViolation && pgConstraint(err) == "links_code_key" {
@@ -65,13 +79,58 @@ func (s *Store) CreateLink(ctx context.Context, l link.Link) (link.Link, error) 
 		}
 		return link.Link{}, fmt.Errorf("postgres: create link: %w", err)
 	}
-	return created, nil
+	return toLink(db.Link(row)), nil
 }
 
 // GetLinkByCode reads a link from the replica. A link created a moment ago
 // may not be there yet; the redirect service treats that like any miss.
 func (s *Store) GetLinkByCode(ctx context.Context, code string) (link.Link, error) {
-	row, err := db.New(s.replica).GetLinkByCode(ctx, code)
+	return getLink(ctx, db.New(s.replica), code)
+}
+
+// DisableLink turns a link off and saves its link.disabled event. Disabling
+// a link that is already off changes nothing, keeps its original
+// DisabledAt and publishes no second event.
+//
+// It takes two round trips: one read, because the event carries the whole
+// link and must be built before the write, then one statement that
+// updates the link and writes the event together.
+func (s *Store) DisableLink(ctx context.Context, code string, now time.Time) (link.Link, error) {
+	q := db.New(s.primary)
+	l, err := getLink(ctx, q, code)
+	if err != nil {
+		return link.Link{}, err
+	}
+	if l.DisabledAt != nil {
+		return l, nil // already off: nothing to write
+	}
+
+	l.Disable(now)
+	l = normalize(l)
+	payload, err := events.LinkDisabled(l)
+	if err != nil {
+		return link.Link{}, fmt.Errorf("postgres: disable link: %w", err)
+	}
+	row, err := q.DisableLink(ctx, db.DisableLinkParams{
+		Code:          code,
+		DisabledAt:    *l.DisabledAt,
+		AggregateType: events.AggregateLink,
+		EventType:     events.TypeLinkDisabled,
+		Payload:       payload,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Another request disabled it between the read and the write. Its
+		// event is the one that counts; return the link as it is now.
+		return getLink(ctx, q, code)
+	}
+	if err != nil {
+		return link.Link{}, fmt.Errorf("postgres: disable link: %w", err)
+	}
+	return toLink(db.Link(row)), nil
+}
+
+func getLink(ctx context.Context, q *db.Queries, code string) (link.Link, error) {
+	row, err := q.GetLinkByCode(ctx, code)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return link.Link{}, store.ErrNotFound
@@ -81,54 +140,21 @@ func (s *Store) GetLinkByCode(ctx context.Context, code string) (link.Link, erro
 	return toLink(row), nil
 }
 
-// DisableLink turns a link off and saves a link.disabled event in one
-// transaction. Disabling a link that is already off changes nothing,
-// keeps its original DisabledAt and publishes no second event.
-func (s *Store) DisableLink(ctx context.Context, code string, now time.Time) (link.Link, error) {
-	var out link.Link
-	err := pgx.BeginFunc(ctx, s.primary, func(tx pgx.Tx) error {
-		q := db.New(tx)
-		row, err := q.DisableLink(ctx, db.DisableLinkParams{Code: code, DisabledAt: now.UTC()})
-		if errors.Is(err, pgx.ErrNoRows) {
-			// Either the link does not exist, or it was already disabled.
-			existing, err := q.GetLinkByCode(ctx, code)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return store.ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			out = toLink(existing)
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		out = toLink(row)
-		payload, err := events.LinkDisabled(out)
-		if err != nil {
-			return err
-		}
-		return insertEvent(ctx, q, events.TypeLinkDisabled, out.Code, payload)
-	})
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return link.Link{}, err
-		}
-		return link.Link{}, fmt.Errorf("postgres: disable link: %w", err)
-	}
-	return out, nil
+// normalize rounds l's times the way Postgres stores timestamptz:
+// microseconds, in UTC.
+func normalize(l link.Link) link.Link {
+	l.CreatedAt = l.CreatedAt.UTC().Truncate(time.Microsecond)
+	l.ExpiresAt = roundPtr(l.ExpiresAt)
+	l.DisabledAt = roundPtr(l.DisabledAt)
+	return l
 }
 
-// insertEvent writes an outbox row. Debezium publishes payload to the
-// topic tern.link with code as the message key.
-func insertEvent(ctx context.Context, q *db.Queries, eventType, code string, payload []byte) error {
-	return q.InsertOutboxEvent(ctx, db.InsertOutboxEventParams{
-		AggregateType: events.AggregateLink,
-		AggregateID:   code,
-		Type:          eventType,
-		Payload:       payload,
-	})
+func roundPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	r := t.UTC().Truncate(time.Microsecond)
+	return &r
 }
 
 // toLink converts a generated row into the domain type.

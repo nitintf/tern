@@ -10,23 +10,125 @@ import (
 	"time"
 )
 
+const codeBlockSize = `-- name: CodeBlockSize :one
+SELECT seqincrement FROM pg_catalog.pg_sequence
+WHERE seqrelid = 'link_code_seq'::regclass
+`
+
+// How many numbers each NextCodeBlock call reserves: the sequence's step.
+func (q *Queries) CodeBlockSize(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, codeBlockSize)
+	var seqincrement int64
+	err := row.Scan(&seqincrement)
+	return seqincrement, err
+}
+
+const createLink = `-- name: CreateLink :one
+WITH created AS (
+    INSERT INTO links (id, code, custom, url, created_at, expires_at)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+), event AS (
+    INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
+    SELECT $7::text, created.code, $8::text, $9::bytea
+    FROM created
+)
+SELECT id, code, custom, url, created_at, expires_at, disabled_at FROM created
+`
+
+type CreateLinkParams struct {
+	ID            int64
+	Code          string
+	Custom        bool
+	URL           string
+	CreatedAt     time.Time
+	ExpiresAt     *time.Time
+	AggregateType string
+	EventType     string
+	Payload       []byte
+}
+
+type CreateLinkRow struct {
+	ID         int64
+	Code       string
+	Custom     bool
+	URL        string
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	DisabledAt *time.Time
+}
+
+// Saves a link and its link.created event. The payload is built by the
+// caller from the same values. If the insert fails, so does the event.
+func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (CreateLinkRow, error) {
+	row := q.db.QueryRow(ctx, createLink,
+		arg.ID,
+		arg.Code,
+		arg.Custom,
+		arg.URL,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.AggregateType,
+		arg.EventType,
+		arg.Payload,
+	)
+	var i CreateLinkRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Custom,
+		&i.URL,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
 const disableLink = `-- name: DisableLink :one
-UPDATE links
-SET disabled_at = $1::timestamptz
-WHERE code = $2 AND disabled_at IS NULL
-RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+WITH disabled AS (
+    UPDATE links
+    SET disabled_at = $1::timestamptz
+    WHERE code = $2 AND disabled_at IS NULL
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+), event AS (
+    INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
+    SELECT $3::text, disabled.code, $4::text, $5::bytea
+    FROM disabled
+)
+SELECT id, code, custom, url, created_at, expires_at, disabled_at FROM disabled
 `
 
 type DisableLinkParams struct {
-	DisabledAt time.Time
-	Code       string
+	DisabledAt    time.Time
+	Code          string
+	AggregateType string
+	EventType     string
+	Payload       []byte
 }
 
-// Only changes a link that is not disabled yet, so the first time is kept.
-// No row back means the link is missing or was already disabled.
-func (q *Queries) DisableLink(ctx context.Context, arg DisableLinkParams) (Link, error) {
-	row := q.db.QueryRow(ctx, disableLink, arg.DisabledAt, arg.Code)
-	var i Link
+type DisableLinkRow struct {
+	ID         int64
+	Code       string
+	Custom     bool
+	URL        string
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	DisabledAt *time.Time
+}
+
+// Disables a link and saves its link.disabled event. Only a link that is
+// not disabled yet changes, so the first time is kept and the event is
+// written once. No row back means nothing changed, and no event either.
+func (q *Queries) DisableLink(ctx context.Context, arg DisableLinkParams) (DisableLinkRow, error) {
+	row := q.db.QueryRow(ctx, disableLink,
+		arg.DisabledAt,
+		arg.Code,
+		arg.AggregateType,
+		arg.EventType,
+		arg.Payload,
+	)
+	var i DisableLinkRow
 	err := row.Scan(
 		&i.ID,
 		&i.Code,
@@ -60,48 +162,17 @@ func (q *Queries) GetLinkByCode(ctx context.Context, code string) (Link, error) 
 	return i, err
 }
 
-const insertLink = `-- name: InsertLink :one
-INSERT INTO links (id, code, custom, url, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, code, custom, url, created_at, expires_at, disabled_at
-`
-
-type InsertLinkParams struct {
-	ID        int64
-	Code      string
-	Custom    bool
-	URL       string
-	CreatedAt time.Time
-	ExpiresAt *time.Time
-}
-
-func (q *Queries) InsertLink(ctx context.Context, arg InsertLinkParams) (Link, error) {
-	row := q.db.QueryRow(ctx, insertLink,
-		arg.ID,
-		arg.Code,
-		arg.Custom,
-		arg.URL,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-	)
-	var i Link
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Custom,
-		&i.URL,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.DisabledAt,
-	)
-	return i, err
-}
-
 const nextCodeBlock = `-- name: NextCodeBlock :one
+
 SELECT nextval('link_code_seq')::bigint AS block_start
 `
 
-// Reserves the next block of 1,000 numbers; returns its first number.
+// Every write that publishes an event inserts its outbox row in the same
+// statement, through a CTE. One statement is atomic on its own, so the
+// link and its event are saved together or not at all, in a single round
+// trip and without BEGIN/COMMIT. Debezium publishes outbox rows to the
+// topic tern.<aggregatetype>, keyed by aggregateid.
+// Reserves the next block of numbers; returns its first number.
 func (q *Queries) NextCodeBlock(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, nextCodeBlock)
 	var block_start int64

@@ -87,6 +87,17 @@ func TestNextCodeBlock(t *testing.T) {
 	}
 }
 
+func TestCodeBlockSize(t *testing.T) {
+	s, _ := openStore(t)
+	size, err := s.CodeBlockSize(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size != 1000 {
+		t.Errorf("block size = %d, want 1000 from migrations/00001", size)
+	}
+}
+
 func TestCreateAndGetLink(t *testing.T) {
 	s, pool := openStore(t)
 	ctx := context.Background()
@@ -129,6 +140,7 @@ func TestCreateLinkWritesEvent(t *testing.T) {
 	s, pool := openStore(t)
 	ctx := context.Background()
 	l := newLink(t, s, pool)
+	l.CreatedAt = time.Now() // nanoseconds and local time, as callers send it
 	if _, err := s.CreateLink(ctx, l); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +159,17 @@ func TestCreateLinkWritesEvent(t *testing.T) {
 	got := ev.GetCreated().GetLink()
 	if got.GetId() != l.ID || got.GetCode() != l.Code || got.GetUrl() != l.URL {
 		t.Errorf("event = %v, want it to describe %+v", &ev, l)
+	}
+	// The event is built before the insert; it must match the saved row.
+	saved, err := s.GetLinkByCode(ctx, l.Code)
+	for errors.Is(err, store.ErrNotFound) {
+		saved, err = s.GetLinkByCode(ctx, l.Code)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.GetCreatedAt().AsTime().Equal(saved.CreatedAt) {
+		t.Errorf("event created_at = %v, saved row has %v", got.GetCreatedAt().AsTime(), saved.CreatedAt)
 	}
 }
 
@@ -231,5 +254,43 @@ func assertSameLink(t *testing.T, got, want link.Link) {
 		!got.CreatedAt.Equal(want.CreatedAt) || !sameTime(got.ExpiresAt, want.ExpiresAt) ||
 		!sameTime(got.DisabledAt, want.DisabledAt) {
 		t.Errorf("link = %+v, want %+v", got, want)
+	}
+}
+
+func TestDeleteOutboxBefore(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	l := newLink(t, s, pool)
+	if _, err := s.CreateLink(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+
+	// A cutoff in the past keeps the new row.
+	if _, err := s.DeleteOutboxBefore(ctx, time.Now().Add(-time.Hour), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if n := countEvents(t, pool, l.Code, events.TypeLinkCreated); n != 1 {
+		t.Fatalf("recent row deleted: %d left", n)
+	}
+
+	// A cutoff in the future deletes it. Batches of 1 exercise the LIMIT.
+	for {
+		n, err := s.DeleteOutboxBefore(ctx, time.Now().Add(time.Minute), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+	}
+	if n := countEvents(t, pool, l.Code, events.TypeLinkCreated); n != 0 {
+		t.Errorf("%d rows left after deleting everything", n)
+	}
+}
+
+func TestReplicationSlotStatusMissingSlot(t *testing.T) {
+	s, _ := openStore(t)
+	if _, err := s.ReplicationSlotStatus(context.Background(), "no-such-slot"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("error = %v, want ErrNotFound", err)
 	}
 }
