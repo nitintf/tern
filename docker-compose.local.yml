@@ -1,0 +1,267 @@
+# Tern: local development infrastructure only. Do not use in production.
+#
+#   docker compose -f docker-compose.local.yml up -d
+#
+# Starts the stores and brokers the services talk to. The services
+# themselves (api, redirect, workers) run on your machine for now.
+
+name: tern-local
+
+x-redis-node: &redis-node
+  image: redis:7.4-alpine
+  restart: unless-stopped
+  command:
+    - sh
+    - -c
+    - >-
+      exec redis-server
+      --port $${REDIS_PORT}
+      --cluster-announce-hostname $${REDIS_HOST}
+      --cluster-enabled yes
+      --cluster-config-file nodes.conf
+      --cluster-node-timeout 5000
+      --cluster-preferred-endpoint-type hostname
+      --appendonly yes
+      --maxmemory 128mb
+      --maxmemory-policy allkeys-lru
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -p $${REDIS_PORT} ping | grep -q PONG"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+
+services:
+  # Postgres: one primary for writes, one streaming replica for reads.
+  pg-primary:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tern}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tern}
+      POSTGRES_DB: ${POSTGRES_DB:-tern}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replicator}
+    command:
+      - postgres
+      - -c
+      - wal_level=logical # logical also covers streaming replication, and Debezium needs it
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - wal_keep_size=256MB
+    ports:
+      - "${PG_PRIMARY_PORT:-5432}:5432"
+    volumes:
+      - pg-primary-data:/var/lib/postgresql/data
+      - ./infra/local/postgres/init-primary.sh:/docker-entrypoint-initdb.d/10-init-primary.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  pg-replica:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    user: postgres
+    environment:
+      PGPASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replicator}
+    entrypoint: ["/bin/sh", "/start-replica.sh"]
+    ports:
+      - "${PG_REPLICA_PORT:-5433}:5432"
+    volumes:
+      - pg-replica-data:/var/lib/postgresql/data
+      - ./infra/local/postgres/start-replica.sh:/start-replica.sh:ro
+    depends_on:
+      pg-primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tern} -d ${POSTGRES_DB:-tern}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Redis Cluster: three masters by default, which is the smallest cluster
+  # Redis allows. Start with --profile failover to give each master a
+  # replica (redis-4..6) that takes over when its master dies.
+  # Each node uses its own port so the same host:port works from
+  # containers and from your machine.
+  redis-1:
+    <<: *redis-node
+    environment: { REDIS_PORT: 7001, REDIS_HOST: redis-1 }
+    ports: ["7001:7001"]
+    volumes: [redis-1-data:/data]
+  redis-2:
+    <<: *redis-node
+    environment: { REDIS_PORT: 7002, REDIS_HOST: redis-2 }
+    ports: ["7002:7002"]
+    volumes: [redis-2-data:/data]
+  redis-3:
+    <<: *redis-node
+    environment: { REDIS_PORT: 7003, REDIS_HOST: redis-3 }
+    ports: ["7003:7003"]
+    volumes: [redis-3-data:/data]
+  redis-4:
+    <<: *redis-node
+    profiles: [failover]
+    environment: { REDIS_PORT: 7004, REDIS_HOST: redis-4 }
+    ports: ["7004:7004"]
+    volumes: [redis-4-data:/data]
+  redis-5:
+    <<: *redis-node
+    profiles: [failover]
+    environment: { REDIS_PORT: 7005, REDIS_HOST: redis-5 }
+    ports: ["7005:7005"]
+    volumes: [redis-5-data:/data]
+  redis-6:
+    <<: *redis-node
+    profiles: [failover]
+    environment: { REDIS_PORT: 7006, REDIS_HOST: redis-6 }
+    ports: ["7006:7006"]
+    volumes: [redis-6-data:/data]
+
+  redis-cluster-init:
+    image: redis:7.4-alpine
+    restart: "no"
+    entrypoint: ["/bin/sh", "/create-cluster.sh"]
+    volumes:
+      - ./infra/local/redis/create-cluster.sh:/create-cluster.sh:ro
+    depends_on:
+      redis-1: { condition: service_healthy }
+      redis-2: { condition: service_healthy }
+      redis-3: { condition: service_healthy }
+
+  redis-replicas-init:
+    image: redis:7.4-alpine
+    profiles: [failover]
+    restart: "no"
+    entrypoint: ["/bin/sh", "/add-replicas.sh"]
+    volumes:
+      - ./infra/local/redis/add-replicas.sh:/add-replicas.sh:ro
+    depends_on:
+      redis-cluster-init: { condition: service_completed_successfully }
+      redis-4: { condition: service_healthy }
+      redis-5: { condition: service_healthy }
+      redis-6: { condition: service_healthy }
+
+  # Kafka API, served by Redpanda. Containers use redpanda:9092,
+  # your machine uses localhost:19092.
+  redpanda:
+    image: redpandadata/redpanda:v24.2.7
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --smp=1
+      - --memory=1G
+      - --mode=dev-container
+      - --default-log-level=warn
+    ports:
+      - "19092:19092"
+      - "9644:9644"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redpanda-console:
+    image: redpandadata/console:v2.7.2
+    restart: unless-stopped
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CONNECT_ENABLED: "true"
+      KAFKA_CONNECT_CLUSTERS_NAME: debezium
+      KAFKA_CONNECT_CLUSTERS_URL: http://debezium:8083
+    ports:
+      - "8080:8080"
+    depends_on:
+      redpanda: { condition: service_healthy }
+
+  # Debezium: reads the outbox table from the primary's WAL and publishes
+  # each row to Kafka. Register the connector once the outbox table exists
+  # (see README).
+  debezium:
+    image: quay.io/debezium/connect:2.7.3.Final
+    restart: unless-stopped
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: tern-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+    ports:
+      - "8083:8083"
+    depends_on:
+      redpanda: { condition: service_healthy }
+      pg-primary: { condition: service_healthy }
+
+  # ClickHouse for click analytics.
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-tern}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-tern}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-tern}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    ports:
+      - "8123:8123" # HTTP
+      - "9000:9000" # native protocol
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Two Varnish caches standing in for two CDN edge locations, both in
+  # front of the redirect service on your machine (port 8081).
+  edge-1:
+    image: varnish:7.6
+    restart: unless-stopped
+    command: ["-i", "edge-1"]
+    environment:
+      VARNISH_SIZE: 64M
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "6081:80"
+    volumes:
+      - ./infra/local/varnish/default.vcl:/etc/varnish/default.vcl:ro
+
+  edge-2:
+    image: varnish:7.6
+    restart: unless-stopped
+    command: ["-i", "edge-2"]
+    environment:
+      VARNISH_SIZE: 64M
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "6082:80"
+    volumes:
+      - ./infra/local/varnish/default.vcl:/etc/varnish/default.vcl:ro
+
+volumes:
+  pg-primary-data:
+  pg-replica-data:
+  redis-1-data:
+  redis-2-data:
+  redis-3-data:
+  redis-4-data:
+  redis-5-data:
+  redis-6-data:
+  redpanda-data:
+  clickhouse-data:

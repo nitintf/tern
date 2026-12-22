@@ -1,0 +1,18 @@
+{
+  "name": "tern-outbox",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "plugin.name": "pgoutput",
+    "database.hostname": "pg-primary",
+    "database.port": "5432",
+    "database.user": "tern",
+    "database.password": "tern",
+    "database.dbname": "tern",
+    "topic.prefix": "tern",
+    "table.include.list": "public.outbox",
+    "tombstones.on.delete": "false",
+    "transforms": "outbox",
+    "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+    "transforms.outbox.route.topic.replacement": "tern.${routedByValue}"
+  }
+}
