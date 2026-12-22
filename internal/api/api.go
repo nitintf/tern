@@ -1,0 +1,119 @@
+// Package api is the links API: create, read and disable short links.
+//
+// It depends on small interfaces, declared here, rather than on Postgres
+// directly, so tests run against in-memory fakes.
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"sync/atomic"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/httplog/v3"
+
+	"github.com/nitintf/tern/internal/httpx"
+	"github.com/nitintf/tern/internal/idempotency"
+	"github.com/nitintf/tern/internal/link"
+)
+
+// Store is what the API needs from storage. *postgres.Store implements it.
+type Store interface {
+	CreateLink(ctx context.Context, l link.Link) (link.Link, error)
+	GetLinkByCode(ctx context.Context, code string) (link.Link, error)
+	DisableLink(ctx context.Context, code string, now time.Time) (link.Link, error)
+	Ping(ctx context.Context) error
+}
+
+// IDSource hands out unique link IDs. *shortcode.Allocator implements it.
+type IDSource interface {
+	Next(ctx context.Context) (uint64, error)
+}
+
+// Encoder turns an ID into a short code. *shortcode.Codec implements it.
+type Encoder interface {
+	Encode(n uint64) (string, error)
+}
+
+// Deps is everything the API needs. main builds it.
+type Deps struct {
+	Store     Store
+	IDs       IDSource
+	Codes     Encoder
+	PublicURL *url.URL // where short links are served
+	Log       *slog.Logger
+
+	// Idempotency stores Idempotency-Key responses for POST /links. Nil
+	// turns idempotency keys off.
+	Idempotency idempotency.Store
+
+	// CreateRateLimit is how many links one client IP may create per
+	// minute, on top of the router-wide limit. 0 turns it off.
+	CreateRateLimit int
+
+	// Now returns the current time. Tests set it; nil means time.Now.
+	Now func() time.Time
+}
+
+// Handler serves the API.
+type Handler struct {
+	Deps
+	ownHosts []string
+	draining atomic.Bool // set once shutdown starts
+}
+
+// New returns a Handler.
+func New(d Deps) *Handler {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Handler{Deps: d, ownHosts: []string{d.PublicURL.Hostname()}}
+}
+
+// Mount adds the API's routes to r. The shared middleware, including
+// /healthz, comes from httpx.NewRouter.
+func (h *Handler) Mount(r chi.Router) {
+	// /healthz says the process is up; /readyz says it can serve traffic.
+	// Kubernetes restarts a pod that fails the first, and stops sending
+	// requests to one that fails the second.
+	r.Get("/readyz", h.ready)
+
+	create := []func(http.Handler) http.Handler{middleware.AllowContentType("application/json")}
+	if h.CreateRateLimit > 0 {
+		// Creating links is the expensive, abusable call: limit it harder.
+		create = append(create, httpx.RateLimit(h.CreateRateLimit, time.Minute))
+	}
+	if h.Idempotency != nil {
+		// After the rate limit, so replays count against it too.
+		create = append(create, idempotency.Middleware(h.Idempotency, h.Now))
+	}
+
+	r.Route("/links", func(r chi.Router) {
+		// Authentication goes here later, for these routes only.
+		r.With(create...).Post("/", h.createLink)
+		r.Get("/{code}", h.getLink)
+		r.Delete("/{code}", h.disableLink)
+	})
+}
+
+// Drain makes /readyz fail from now on, so load balancers stop sending
+// new requests. main calls it when shutdown starts, then waits a moment
+// before closing connections.
+func (h *Handler) Drain() { h.draining.Store(true) }
+
+func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
+	if h.draining.Load() {
+		httpx.WriteError(w, http.StatusServiceUnavailable, "draining", "shutting down")
+		return
+	}
+	if err := h.Store.Ping(r.Context()); err != nil {
+		_ = httplog.SetError(r.Context(), err)
+		httpx.WriteError(w, http.StatusServiceUnavailable, "not_ready", "database unreachable")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}
