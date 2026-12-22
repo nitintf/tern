@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -16,13 +17,33 @@ import (
 type HTTP struct {
 	Addr            string        `env:"ADDR,required,notEmpty"`
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
+
+	// DrainDelay is how long the server keeps serving after SIGTERM while
+	// /readyz reports 503, so the load balancer stops sending new
+	// requests before connections close. Set it to 0 locally.
+	DrainDelay time.Duration `env:"DRAIN_DELAY" envDefault:"5s"`
+
+	// TrustedProxies lists the address ranges (CIDRs) of the load balancers
+	// in front, such as 10.0.0.0/8. The client IP is read from the
+	// X-Forwarded-For hops they added. Empty means no proxy: the client IP
+	// is the TCP peer, and X-Forwarded-For is ignored, so it cannot be faked.
+	TrustedProxies []string `env:"TRUSTED_PROXIES"`
 }
 
 func (h HTTP) validate(prefix string) error {
+	var errs []error
 	if h.ShutdownTimeout <= 0 {
-		return fmt.Errorf("%sSHUTDOWN_TIMEOUT must be greater than 0", prefix)
+		errs = append(errs, fmt.Errorf("%sSHUTDOWN_TIMEOUT must be greater than 0", prefix))
 	}
-	return nil
+	if h.DrainDelay < 0 {
+		errs = append(errs, fmt.Errorf("%sDRAIN_DELAY must not be negative", prefix))
+	}
+	for _, p := range h.TrustedProxies {
+		if _, err := netip.ParsePrefix(p); err != nil {
+			errs = append(errs, fmt.Errorf("%sTRUSTED_PROXIES: %q is not a CIDR range such as 10.0.0.0/8", prefix, p))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Postgres is one database connection. Prefixed TERN_PG_PRIMARY_ or

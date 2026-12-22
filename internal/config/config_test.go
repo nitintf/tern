@@ -12,6 +12,7 @@ func setAPIEnv(t *testing.T) {
 	t.Setenv("TERN_API_ADDR", ":8090")
 	t.Setenv("TERN_PG_PRIMARY_URL", "postgres://tern:tern@localhost:5432/tern?sslmode=disable")
 	t.Setenv("TERN_SHORTCODE_KEYS", "5bd1e995,1b873593,cc9e2d51,85ebca6b")
+	t.Setenv("TERN_PUBLIC_URL", "http://localhost:8081")
 }
 
 func TestLoadAPI(t *testing.T) {
@@ -28,8 +29,8 @@ func TestLoadAPI(t *testing.T) {
 	if cfg.LogLevel != slog.LevelDebug {
 		t.Errorf("LogLevel = %v, want debug", cfg.LogLevel)
 	}
-	if cfg.IDBlockSize != 1000 {
-		t.Errorf("IDBlockSize = %d, want the default 1000", cfg.IDBlockSize)
+	if cfg.PublicURL != "http://localhost:8081" {
+		t.Errorf("PublicURL = %q, want http://localhost:8081", cfg.PublicURL)
 	}
 	want := ShortcodeKeys{0x5bd1e995, 0x1b873593, 0xcc9e2d51, 0x85ebca6b}
 	if cfg.ShortcodeKeys != want {
@@ -50,7 +51,9 @@ func TestLoadAPIErrors(t *testing.T) {
 		{"key too big", "TERN_SHORTCODE_KEYS", "1,2,3,123456789", "key 4"},
 		{"wrong scheme", "TERN_PG_PRIMARY_URL", "mysql://localhost/tern", "must use postgres"},
 		{"bad env", "TERN_ENV", "prod", "TERN_ENV must be"},
-		{"zero block", "TERN_ID_BLOCK_SIZE", "0", "TERN_ID_BLOCK_SIZE"},
+		{"bad proxy range", "TERN_API_TRUSTED_PROXIES", "10.0.0.0/8,10.0.0.1", "TRUSTED_PROXIES"},
+		{"missing public URL", "TERN_PUBLIC_URL", "", "TERN_PUBLIC_URL"},
+		{"public URL scheme", "TERN_PUBLIC_URL", "ftp://tern.example", "TERN_PUBLIC_URL must use http"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

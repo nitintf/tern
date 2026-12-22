@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -64,20 +65,20 @@ type API struct {
 	HTTP          HTTP          `envPrefix:"TERN_API_"`
 	Primary       Postgres      `envPrefix:"TERN_PG_PRIMARY_"`
 	ShortcodeKeys ShortcodeKeys `env:"TERN_SHORTCODE_KEYS,required,notEmpty"`
-	IDBlockSize   uint64        `env:"TERN_ID_BLOCK_SIZE" envDefault:"1000"`
+
+	// PublicURL is where short links are served, such as https://tern.example.
+	// Responses build short_url from it, and links to its host are refused.
+	PublicURL string `env:"TERN_PUBLIC_URL,required,notEmpty"`
 }
 
 // Validate reports every problem with the API config at once.
 func (c API) Validate() error {
-	errs := []error{
+	return errors.Join(
 		c.validateCommon(),
 		c.HTTP.validate("TERN_API_"),
 		c.Primary.validate("TERN_PG_PRIMARY_"),
-	}
-	if c.IDBlockSize == 0 {
-		errs = append(errs, errors.New("TERN_ID_BLOCK_SIZE must be greater than 0"))
-	}
-	return errors.Join(errs...)
+		validateURL("TERN_PUBLIC_URL", c.PublicURL, "http", "https"),
+	)
 }
 
 // Redirect is the config for cmd/redirect. It reads from the replica and
@@ -113,6 +114,15 @@ type Worker struct {
 	GroupID            string   `env:"TERN_KAFKA_GROUP_ID" envDefault:"tern-worker"`
 	EdgePurgeURLs      []string `env:"TERN_EDGE_PURGE_URLS"`
 	SafeBrowsingAPIKey Secret   `env:"TERN_SAFE_BROWSING_API_KEY"`
+
+	// OutboxRetention is how long outbox rows are kept after they are
+	// written. Debezium does not need them; they help debugging.
+	OutboxRetention time.Duration `env:"TERN_OUTBOX_RETENTION" envDefault:"24h"`
+	// OutboxCleanupInterval is how often old outbox rows are deleted.
+	OutboxCleanupInterval time.Duration `env:"TERN_OUTBOX_CLEANUP_INTERVAL" envDefault:"10m"`
+	// DebeziumSlot is the replication slot Debezium reads from. Its lag
+	// is logged after each cleanup.
+	DebeziumSlot string `env:"TERN_DEBEZIUM_SLOT" envDefault:"debezium"`
 }
 
 // Validate reports every problem with the Worker config at once.
@@ -125,6 +135,9 @@ func (c Worker) Validate() error {
 	}
 	for _, u := range c.EdgePurgeURLs {
 		errs = append(errs, validateURL("TERN_EDGE_PURGE_URLS", u, "http", "https"))
+	}
+	if c.OutboxRetention <= 0 || c.OutboxCleanupInterval <= 0 {
+		errs = append(errs, errors.New("TERN_OUTBOX_RETENTION and TERN_OUTBOX_CLEANUP_INTERVAL must be greater than 0"))
 	}
 	if c.IsProduction() && c.SafeBrowsingAPIKey == "" {
 		errs = append(errs, errors.New("TERN_SAFE_BROWSING_API_KEY is required in production"))
