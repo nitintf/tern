@@ -1,0 +1,235 @@
+//go:build integration
+
+// Integration tests against the real Postgres primary and replica.
+//
+//	make up && make migrate-up
+//	make test-integration
+//
+// They read TERN_PG_PRIMARY_URL and TERN_PG_REPLICA_URL and skip if those
+// are not set. Each test uses fresh IDs from the sequence and deletes its
+// rows afterwards, so tests never collide.
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/nitintf/tern/internal/events"
+	eventsv1 "github.com/nitintf/tern/internal/events/v1"
+	"github.com/nitintf/tern/internal/link"
+	"github.com/nitintf/tern/internal/store"
+)
+
+func openStore(t *testing.T) (*Store, *pgxpool.Pool) {
+	t.Helper()
+	primaryURL, replicaURL := os.Getenv("TERN_PG_PRIMARY_URL"), os.Getenv("TERN_PG_REPLICA_URL")
+	if primaryURL == "" || replicaURL == "" {
+		t.Skip("TERN_PG_PRIMARY_URL and TERN_PG_REPLICA_URL not set")
+	}
+	ctx := context.Background()
+	primary, err := NewPool(ctx, primaryURL, 4, "tern-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replica, err := NewPool(ctx, replicaURL, 4, "tern-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		primary.Close()
+		replica.Close()
+	})
+	return New(primary, replica), primary
+}
+
+// newLink builds a link with a fresh ID and a code unique to this test run.
+func newLink(t *testing.T, s *Store, pool *pgxpool.Pool) link.Link {
+	t.Helper()
+	ctx := context.Background()
+	id, err := s.NextCodeBlock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := link.Link{
+		ID:        id,
+		Code:      fmt.Sprintf("test-%d", id),
+		Custom:    true,
+		URL:       "https://example.com/" + t.Name(),
+		CreatedAt: time.Now().UTC().Truncate(time.Microsecond), // Postgres keeps microseconds
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, "DELETE FROM links WHERE code = $1", l.Code)
+		_, _ = pool.Exec(ctx, "DELETE FROM outbox WHERE aggregateid = $1", l.Code)
+	})
+	return l
+}
+
+func TestNextCodeBlock(t *testing.T) {
+	s, _ := openStore(t)
+	ctx := context.Background()
+	a, err := s.NextCodeBlock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.NextCodeBlock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a%1000 != 1 || b < a+1000 {
+		t.Errorf("blocks %d then %d, want starts of 1,000-number blocks in order", a, b)
+	}
+}
+
+func TestCreateAndGetLink(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	want := newLink(t, s, pool)
+	exp := want.CreatedAt.Add(24 * time.Hour)
+	want.ExpiresAt = &exp
+
+	created, err := s.CreateLink(ctx, want)
+	if err != nil {
+		t.Fatalf("CreateLink: %v", err)
+	}
+	assertSameLink(t, created, want)
+
+	// The replica may be a few milliseconds behind: this is replication lag.
+	got, waited := getEventually(t, s, want.Code)
+	t.Logf("replica had the link after %v", waited)
+	assertSameLink(t, got, want)
+}
+
+func TestCreateLinkCodeTaken(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	first := newLink(t, s, pool)
+	if _, err := s.CreateLink(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+
+	second := newLink(t, s, pool)
+	second.Code = first.Code
+	if _, err := s.CreateLink(ctx, second); !errors.Is(err, store.ErrCodeTaken) {
+		t.Fatalf("CreateLink with a used code: error = %v, want ErrCodeTaken", err)
+	}
+	// The failed transaction must not leave an event behind.
+	if n := countEvents(t, pool, first.Code, events.TypeLinkCreated); n != 1 {
+		t.Errorf("%d link.created events, want 1", n)
+	}
+}
+
+func TestCreateLinkWritesEvent(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	l := newLink(t, s, pool)
+	if _, err := s.CreateLink(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+
+	var payload []byte
+	err := pool.QueryRow(ctx,
+		"SELECT payload FROM outbox WHERE aggregateid = $1 AND type = $2",
+		l.Code, events.TypeLinkCreated).Scan(&payload)
+	if err != nil {
+		t.Fatalf("reading outbox: %v", err)
+	}
+	var ev eventsv1.LinkEvent
+	if err := proto.Unmarshal(payload, &ev); err != nil {
+		t.Fatal(err)
+	}
+	got := ev.GetCreated().GetLink()
+	if got.GetId() != l.ID || got.GetCode() != l.Code || got.GetUrl() != l.URL {
+		t.Errorf("event = %v, want it to describe %+v", &ev, l)
+	}
+}
+
+func TestGetLinkNotFound(t *testing.T) {
+	s, _ := openStore(t)
+	if _, err := s.GetLinkByCode(context.Background(), "no-such-code"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDisableLink(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	l := newLink(t, s, pool)
+	if _, err := s.CreateLink(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+
+	first := time.Now().UTC().Truncate(time.Microsecond)
+	got, err := s.DisableLink(ctx, l.Code, first)
+	if err != nil {
+		t.Fatalf("DisableLink: %v", err)
+	}
+	if got.DisabledAt == nil || !got.DisabledAt.Equal(first) {
+		t.Fatalf("DisabledAt = %v, want %v", got.DisabledAt, first)
+	}
+
+	// Disabling again keeps the first time and publishes nothing new.
+	again, err := s.DisableLink(ctx, l.Code, first.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.DisabledAt.Equal(first) {
+		t.Errorf("second DisableLink changed DisabledAt to %v", again.DisabledAt)
+	}
+	if n := countEvents(t, pool, l.Code, events.TypeLinkDisabled); n != 1 {
+		t.Errorf("%d link.disabled events, want 1", n)
+	}
+}
+
+func TestDisableLinkNotFound(t *testing.T) {
+	s, _ := openStore(t)
+	if _, err := s.DisableLink(context.Background(), "no-such-code", time.Now()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("error = %v, want ErrNotFound", err)
+	}
+}
+
+func getEventually(t *testing.T, s *Store, code string) (link.Link, time.Duration) {
+	t.Helper()
+	start := time.Now()
+	for time.Since(start) < 2*time.Second {
+		l, err := s.GetLinkByCode(context.Background(), code)
+		if err == nil {
+			return l, time.Since(start)
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("replica did not have %q after 2s", code)
+	return link.Link{}, 0
+}
+
+func countEvents(t *testing.T, pool *pgxpool.Pool, code, eventType string) int {
+	t.Helper()
+	var n int
+	err := pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM outbox WHERE aggregateid = $1 AND type = $2", code, eventType).Scan(&n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func assertSameLink(t *testing.T, got, want link.Link) {
+	t.Helper()
+	sameTime := func(a, b *time.Time) bool {
+		return (a == nil && b == nil) || (a != nil && b != nil && a.Equal(*b))
+	}
+	if got.ID != want.ID || got.Code != want.Code || got.Custom != want.Custom || got.URL != want.URL ||
+		!got.CreatedAt.Equal(want.CreatedAt) || !sameTime(got.ExpiresAt, want.ExpiresAt) ||
+		!sameTime(got.DisabledAt, want.DisabledAt) {
+		t.Errorf("link = %+v, want %+v", got, want)
+	}
+}
