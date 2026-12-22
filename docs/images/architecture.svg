@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 650" role="img" aria-label="Tern production architecture. Read path: browser, Cloudflare CDN, Go redirect service with an in-process cache, Redis Cluster, Postgres read replicas. Write path: Go links API checks URLs with Safe Browsing and writes the link and an outbox row to the Postgres primary in one transaction. Debezium streams the outbox to Kafka; the worker consumes link events to rescan URLs and purge caches, and click events flow from the redirect service through Kafka into ClickHouse.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6770"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#00a86b"/></marker>
+    <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e4572e"/></marker>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0b1f2a}
+      .t{font-size:15px;font-weight:700}
+      .s{font-size:12px;fill:#4a5560}
+      .l{font-size:12.5px;fill:#33404a}
+      .lane{font-size:13px;font-weight:700;letter-spacing:.02em}
+      .box{fill:#ffffff;stroke:#c9d1d6;stroke-width:1.5}
+      .rd{stroke:#00a86b;stroke-width:2.5}
+      .wr{stroke:#e4572e;stroke-width:2.5}
+      .ev{stroke:#7a8790;stroke-width:2}
+      .e{fill:none;stroke:#5b6770;stroke-width:1.6;marker-end:url(#a)}
+      .er{fill:none;stroke:#00a86b;stroke-width:2.4;marker-end:url(#g)}
+      .ew{fill:none;stroke:#e4572e;stroke-width:2.4;marker-end:url(#c)}
+      .dash{stroke-dasharray:7 5}
+    </style>
+  </defs>
+  <rect width="1140" height="650" rx="18" fill="#f6f9fa"/>
+
+  <text class="lane" x="230" y="56" fill="#00a86b" style="fill:#00875a">Read path · about 99% of traffic</text>
+  <text class="lane" x="230" y="266" style="fill:#4a5560">Events</text>
+  <text class="lane" x="40" y="626" style="fill:#c2401f">Write path</text>
+
+  <!-- read path edges -->
+  <path class="er" d="M180 306 L228 124"/>
+  <text class="l" x="160" y="200" text-anchor="end">GET /ejQ3f0S</text>
+  <path class="er" d="M410 112 L448 112"/><text class="l" x="429" y="102" text-anchor="middle">miss</text>
+  <path class="er" d="M630 112 L668 112"/><text class="l" x="649" y="102" text-anchor="middle">GET</text>
+  <path class="er" d="M620 80 C 700 26, 880 26, 960 78"/><text class="l" x="790" y="24" text-anchor="middle">Redis miss, via singleflight</text>
+
+  <!-- events edges -->
+  <path class="e dash" d="M560 146 L700 288"/><text class="l" x="640" y="200">click events, async</text>
+  <path class="e" d="M668 322 L632 322"/><text class="l" x="650" y="312" text-anchor="middle">link</text>
+  <path class="e" d="M700 356 C 640 420, 380 420, 322 358"/><text class="l" x="510" y="432" text-anchor="middle">tern.clicks</text>
+  <path class="e dash" d="M480 288 L330 148"/><text class="l" x="392" y="236" text-anchor="end">purge disabled links</text>
+
+  <!-- write path edges -->
+  <path class="ew" d="M180 340 L448 520"/><text class="l" x="300" y="452" text-anchor="end">POST /links</text>
+  <path class="ew" d="M448 548 L192 548"/><text class="l" x="320" y="540" text-anchor="middle">check URL</text>
+  <path class="ew" d="M560 566 C 620 616, 880 616, 960 568"/><text class="l" x="760" y="616" text-anchor="middle">INSERT link + outbox row, one transaction</text>
+  <path class="e" d="M888 532 L852 532"/><text class="l" x="870" y="522" text-anchor="middle">WAL</text>
+  <path class="e" d="M760 498 L760 358"/><text class="l" x="768" y="432">outbox rows</text>
+  <path class="e" d="M980 498 L980 148"/><text class="l" x="988" y="300">WAL stream</text>
+
+  <!-- nodes -->
+  <g><rect class="box" x="40" y="290" width="140" height="64" rx="10"/><text class="t" x="110" y="318" text-anchor="middle">Browser</text><text class="s" x="110" y="337" text-anchor="middle">or app</text></g>
+
+  <g><rect class="box rd" x="230" y="80" width="180" height="64" rx="10"/><text class="t" x="320" y="108" text-anchor="middle">CDN</text><text class="s" x="320" y="127" text-anchor="middle">Cloudflare · 302 cached ~60s</text></g>
+  <g><rect class="box rd" x="450" y="80" width="180" height="64" rx="10"/><text class="t" x="540" y="108" text-anchor="middle">Redirect</text><text class="s" x="540" y="127" text-anchor="middle">Go · in-process LRU</text></g>
+  <g><rect class="box rd" x="670" y="80" width="180" height="64" rx="10"/><text class="t" x="760" y="108" text-anchor="middle">Redis Cluster</text><text class="s" x="760" y="127" text-anchor="middle">TTL 24h · LRU eviction</text></g>
+  <g><rect class="box rd" x="890" y="80" width="200" height="64" rx="10"/><text class="t" x="990" y="108" text-anchor="middle">Postgres replicas</text><text class="s" x="990" y="127" text-anchor="middle">read-only, per zone</text></g>
+
+  <g><rect class="box ev" x="230" y="290" width="180" height="64" rx="10"/><text class="t" x="320" y="318" text-anchor="middle">ClickHouse</text><text class="s" x="320" y="337" text-anchor="middle">click analytics</text></g>
+  <g><rect class="box ev" x="450" y="290" width="180" height="64" rx="10"/><text class="t" x="540" y="318" text-anchor="middle">Worker</text><text class="s" x="540" y="337" text-anchor="middle">Go · rescans · purges</text></g>
+  <g><rect class="box ev" x="670" y="290" width="180" height="64" rx="10"/><text class="t" x="760" y="318" text-anchor="middle">Kafka</text><text class="s" x="760" y="337" text-anchor="middle">tern.link · tern.clicks</text></g>
+
+  <g><rect class="box" x="40" y="516" width="150" height="64" rx="10"/><text class="t" x="115" y="544" text-anchor="middle">Safe Browsing</text><text class="s" x="115" y="563" text-anchor="middle">Google, external</text></g>
+  <g><rect class="box wr" x="450" y="500" width="180" height="64" rx="10"/><text class="t" x="540" y="528" text-anchor="middle">Links API</text><text class="s" x="540" y="547" text-anchor="middle">Go · validate · ID blocks</text></g>
+  <g><rect class="box ev" x="670" y="500" width="180" height="64" rx="10"/><text class="t" x="760" y="528" text-anchor="middle">Debezium</text><text class="s" x="760" y="547" text-anchor="middle">outbox → Kafka</text></g>
+  <g><rect class="box wr" x="890" y="500" width="200" height="64" rx="10"/><text class="t" x="990" y="528" text-anchor="middle">Postgres primary</text><text class="s" x="990" y="547" text-anchor="middle">links + outbox</text></g>
+</svg>

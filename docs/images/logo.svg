@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Tern logo: a T with swept wings and a forked tail">
+  <rect width="128" height="128" rx="28" fill="#e8553a"/>
+  <g fill="#ffffff" transform="translate(0 -3)">
+    <path d="M16 30 L64 44 L112 30 L100 50 L64 60 L28 50 Z"/>
+    <path d="M55 56 H73 V106 L64 95 L55 106 Z"/>
+  </g>
+</svg>

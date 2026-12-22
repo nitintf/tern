@@ -1,147 +1,145 @@
-# Tern
+<p align="center">
+  <img src="docs/images/logo.png" width="96" height="96" alt="Tern logo: a T with swept wings and a forked tail">
+</p>
 
-Tern is a URL shortener built to practise system design at scale: a CDN in front, a cached read path, one Postgres source of truth with read replicas, an outbox streamed to Kafka by Debezium, and click analytics in ClickHouse.
+<h1 align="center">Tern</h1>
 
-No service code exists yet. This repo holds the layout and the local infrastructure.
+<p align="center">
+  A URL shortener in Go, built the way it would be built for a lot of traffic.<br>
+  A personal project for learning Go and system design.
+</p>
 
-## Layout
+---
+
+## What this is
+
+Tern (named after the Arctic tern, a seabird that flies from pole to pole every year, the longest migration of any animal) turns long URLs into short ones like `https://tern.example/ejQ3f0S` and redirects visitors to the original. That part is simple. The point of the project is everything around it: what changes when a shortener has to serve tens of thousands of redirects a second, survive a database or cache failure, and keep analytics without slowing redirects down.
+
+**This is a learning project.** I'm using it to practise Go and the system design ideas that come up in real backends and in design interviews: caching layers, read replicas, the outbox pattern, change data capture, event streaming and analytics stores. A single Postgres database and one Go binary would serve a small shortener well. Tern is deliberately bigger, so each piece can be built, broken and understood. It isn't production software, and it's still in progress (see [Status](#status)).
+
+If you're learning the same things, the code and the [design notes](docs/) are written to be read.
+
+## Architecture
+
+![Tern architecture: read path, write path and events](docs/images/architecture.png)
+
+Tern is three Go binaries that share one module.
+
+| Binary       | Job                                                                                                |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| `redirect` | The hot path. Looks a code up and answers `302`. Handles almost all traffic                      |
+| `api`      | Creates and disables links. Validates URLs and checks them against Google Safe Browsing            |
+| `worker`   | Consumes events: purges caches when a link is disabled, rescans URLs, loads clicks into ClickHouse |
+
+**The read path** is built so most requests never reach the database. The CDN caches redirects for about a minute. Behind it, each redirect instance keeps a small in-process cache, then asks Redis Cluster, and only then reads a Postgres replica. When many requests miss on the same code at once, they share a single database read (singleflight). Recording a click is fire-and-forget into Kafka, so analytics never slow a redirect down.
+
+**The write path** goes to the Postgres primary. The API inserts the link and an `outbox` row **in the same transaction**. Debezium reads committed outbox rows from the primary's write-ahead log and publishes them to Kafka. So an event exists if and only if the link was saved, even if a process crashes halfway.
+
+**Events are Protobuf, defined in [`contracts/events/v1`](contracts/events/v1/link.proto).** That file is the contract every consumer reads, in any language. Go code is generated from it, and `buf breaking` fails a change that would break consumers. A change that can't stay compatible goes into a new `v2` package, published next to `v1` until every consumer has moved.
+
+**Read and write sides fail separately.** If the primary goes down, links can't be created, but existing ones keep redirecting from the replicas and caches. If Redis goes down, redirects fall back to Postgres and get slower, not broken.
+
+### Short codes
+
+Codes are 7 characters of base62 (`0-9A-Za-z`), which gives about 3.5 trillion possible codes. They never collide and never need a uniqueness retry:
+
+1. Each API instance reserves a block of 1,000 numbers from a Postgres sequence, so the database is touched once per thousand links.
+2. Each number goes through a keyed Feistel permutation, so consecutive links don't get guessable consecutive codes.
+3. The result is written as fixed-width base62.
+
+The permutation is reversible, so distinct numbers always give distinct codes. [docs/short-codes.md](docs/short-codes.md) explains the birthday problem, why random codes and Snowflake IDs were rejected, and the limits of this approach.
+
+## Local vs production
+
+Locally, every piece runs in Docker on one machine, as small as it can be while still behaving like the real thing: a real replica, a real Redis Cluster that can fail over, real Debezium. In production, the same roles are filled by managed services spread across zones.
+
+| Role                | Local (`docker-compose.local.yml`)                                             | Production                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| CDN                 | Two Varnish containers, `edge-1` and `edge-2`, standing in for two locations | Cloudflare or Fastly, purged through their API                                                         |
+| Go services         | `make run` on your machine                                                     | Containers on Kubernetes with autoscaling. `redirect` runs in several regions                        |
+| Postgres            | One primary and one streaming replica                                            | Managed Postgres (RDS, Cloud SQL) with a standby for automatic failover and read replicas in each zone |
+| Cache               | Redis Cluster with 3 masters, plus 3 replicas with `--profile failover`        | Managed Redis Cluster (ElastiCache, Memorystore) across zones                                          |
+| Events              | One Redpanda broker                                                              | Kafka or Redpanda, 3+ brokers, replication factor 3                                                    |
+| Change data capture | One Debezium container                                                           | A Kafka Connect cluster                                                                                |
+| Analytics           | One ClickHouse server                                                            | A ClickHouse cluster or ClickHouse Cloud                                                               |
+| URL safety          | Google Safe Browsing, optional locally                                           | Google Web Risk, the commercial version of Safe Browsing                                               |
+| Secrets             | `.env.local`                                                                   | A secrets manager                                                                                      |
+
+The code doesn't change between the two. Every address and secret comes from environment variables.
+
+## Getting started
+
+You need Go 1.27+, Docker with Compose v2, and about 2 GB of free RAM for the stack.
+
+```bash
+git clone https://github.com/nitintf/tern.git && cd tern
+
+# configuration: copy the template and generate your own short code keys
+cp .env.example .env.local
+openssl rand -hex 16 | sed -E 's/(.{8})(.{8})(.{8})(.{8})/\1,\2,\3,\4/'
+# paste the output into TERN_SHORTCODE_KEYS in .env.local
+
+make up            # start the local stack
+make migrate-up    # create the tables on the primary; the replica follows
+make test          # unit tests
+make test-integration   # store tests against the real primary and replica
+```
+
+`make help` lists every target. The ones you'll use most:
+
+| Command                     | What it does                                                         |
+| --------------------------- | -------------------------------------------------------------------- |
+| `make up` / `make down` | Start or stop the local stack. `make reset` also deletes its data  |
+| `make up-failover`        | Start with Redis replicas, to practise failover                      |
+| `make migrate-up`         | Apply database migrations ([goose](https://github.com/pressly/goose)) |
+| `make generate`           | Regenerate Go code from SQL ([sqlc](https://sqlc.dev))                |
+| `make check`              | Format check, lint, vet and tests with the race detector             |
+| `make fuzz`               | Fuzz the short code and URL parsers                                  |
+
+[docs/local-development.md](docs/local-development.md) lists every container and its port, and shows how to watch replication, trigger a Redis failover, register the Debezium connector and test the edge caches.
+
+## Project layout
 
 ```
 tern/
-├── cmd/                       # one folder per binary, each its own deployment
-│   ├── api/                   # links API: create, edit, disable
-│   ├── redirect/              # hot path: code → 302
-│   └── worker/                # background consumers: URL scanning, cache invalidation
-├── internal/                  # shared code, importable only from inside this module
-│   ├── config/                # env loading and validation, one struct per binary
-│   ├── link/                  # domain types and rules
-│   ├── shortcode/             # base62 codes from sequence blocks
-│   ├── store/postgres/        # primary for writes, replica for reads
-│   ├── cache/                 # in-process LRU and Redis Cluster
-│   ├── events/                # outbox and Kafka
-│   └── httpx/                 # shared HTTP middleware
-├── migrations/                # SQL schema migrations
-├── contracts/events/          # event schemas shared by producers and consumers
-├── web/                       # frontend
-├── docs/                      # design notes, e.g. docs/short-codes.md
-├── infra/local/               # config and scripts used by docker-compose.local.yml
-└── docker-compose.local.yml   # local development infrastructure
+├── cmd/                      # one folder per binary: api, redirect, worker
+├── internal/                 # code only this module can import
+│   ├── config/               # env loading and validation, one struct per binary
+│   ├── link/                 # the Link type and its rules: URL checks, aliases, expiry
+│   ├── shortcode/            # sequence numbers to 7-character codes
+│   ├── store/postgres/       # primary for writes, replica for reads
+│   │   ├── queries/          # hand-written SQL
+│   │   └── db/               # generated by sqlc, never edited
+│   └── events/               # builds event messages from domain types
+│       └── v1/               # generated by buf from contracts/, never edited
+├── contracts/events/v1/      # protobuf event contracts, the source of truth for consumers
+├── migrations/               # SQL schema, applied with goose
+├── tools/                    # separate module file for buf
+├── docs/                     # design notes
+└── infra/local/              # config and scripts for docker-compose.local.yml
 ```
 
-## Local infrastructure
+## Status
 
-**`docker-compose.local.yml` is for local development only.** Passwords are fixed, nothing is tuned, and every store runs on one machine. Do not deploy it.
+Built and tested:
 
-You need Docker with Compose v2. The default stack uses about 2 GB of RAM when idle, most of it ClickHouse, Debezium and Redpanda.
+- [X] Local infrastructure: replication, Redis Cluster with failover, Redpanda, Debezium, ClickHouse, Varnish edges
+- [X] Short codes: Feistel permutation and base62, with fuzz tests and benchmarks
+- [X] Configuration: typed, validated env loading with redacted secrets
+- [X] Link rules: URL validation (including private IP and own-domain checks), custom aliases, expiry
+- [X] Schema and migrations: links, outbox, Debezium publication
+- [X] Postgres store: transactional outbox, typed errors, integration tests against a real replica
 
-```bash
-# start
-docker compose -f docker-compose.local.yml up -d
+Next:
 
-# start with Redis replicas, to practise failover
-docker compose -f docker-compose.local.yml --profile failover up -d
+- [ ] Code block allocator
+- [ ] `api` binary: create and disable links
+- [ ] `redirect` binary: in-process cache, Redis, singleflight
+- [ ] `worker`: cache purges, URL rescans
+- [ ] Click events into ClickHouse
+- [ ] Load tests, metrics and tracing
 
-# status
-docker compose -f docker-compose.local.yml ps
+## Design notes
 
-# stop, keeping data
-docker compose -f docker-compose.local.yml --profile failover down
-
-# stop and delete all local data
-docker compose -f docker-compose.local.yml --profile failover down -v
-```
-
-### Configuration
-
-Each binary reads its settings from environment variables, loaded and validated by `internal/config`. A binary only requires the variables it uses, and it refuses to start with a list of every missing or invalid one.
-
-```bash
-cp .env.example .env.local
-# generate your own short code keys and paste them into TERN_SHORTCODE_KEYS
-openssl rand -hex 16 | sed -E 's/(.{8})(.{8})(.{8})(.{8})/\1,\2,\3,\4/'
-
-make run CMD=api        # loads .env.local, then runs ./cmd/api
-```
-
-`.env.local` is not committed. `.env.example` lists every variable with a comment.
-
-### What runs
-
-| Service                    | Port on your machine       | What it is for                                                                  |
-| -------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
-| `pg-primary`             | 5432                       | Postgres 17. The only database that takes writes: links and the outbox          |
-| `pg-replica`             | 5433                       | Streaming replica of the primary, read-only. The redirect service reads here    |
-| `redis-1` to `redis-3` | 7001 to 7003               | Redis Cluster, three masters. Keys are spread across them                       |
-| `redis-4` to `redis-6` | 7004 to 7006               | Only with `--profile failover`. One replica per master                        |
-| `redpanda`               | 19092                      | Kafka-compatible broker. Containers use `redpanda:9092`                       |
-| `redpanda-console`       | 8080                       | Web UI for topics, messages and the Debezium connector                          |
-| `debezium`               | 8083                       | Kafka Connect with the Debezium Postgres connector. Streams the outbox to Kafka |
-| `clickhouse`             | 8123 (HTTP), 9000 (native) | Click analytics                                                                 |
-| `edge-1`, `edge-2`     | 6081, 6082                 | Varnish caches standing in for two CDN locations                                |
-
-`redis-cluster-init` and `redis-replicas-init` are one-off jobs that form the cluster and then exit.
-
-Default credentials are `tern` / `tern` for Postgres and ClickHouse.
-
-### Postgres replication
-
-The replica clones the primary with `pg_basebackup` on first start, then follows its write-ahead log. Check it:
-
-```bash
-# on the primary: the replica should show as streaming
-docker compose -f docker-compose.local.yml exec pg-primary \
-  psql -U tern -c "select client_addr, state from pg_stat_replication"
-
-# on the replica: true means it is a read-only standby
-docker compose -f docker-compose.local.yml exec pg-replica \
-  psql -U tern -c "select pg_is_in_recovery()"
-```
-
-To see what happens to reads when the primary dies, stop it with `docker compose -f docker-compose.local.yml stop pg-primary`. The replica keeps answering reads. It is not promoted automatically.
-
-### Redis Cluster
-
-Three masters is the smallest cluster Redis allows. Each node announces its hostname (`redis-1` and so on) and its own port, so cluster redirects work inside Compose. To connect from your machine with a cluster-aware client, add the hostnames to `/etc/hosts`:
-
-```
-127.0.0.1 redis-1 redis-2 redis-3 redis-4 redis-5 redis-6
-```
-
-To practise failover, start with `--profile failover`, then stop a master:
-
-```bash
-docker compose -f docker-compose.local.yml stop redis-1
-# after about 10 seconds its replica is a master
-docker compose -f docker-compose.local.yml exec redis-2 redis-cli -p 7002 cluster nodes
-```
-
-When `redis-1` starts again it rejoins as a replica.
-
-### Debezium and the outbox
-
-Debezium reads committed changes from the primary's write-ahead log. With the outbox pattern, the API inserts a link and an `outbox` row in one transaction, and Debezium publishes each outbox row to Kafka, so no event is lost if a process crashes.
-
-Once the `outbox` table exists, register the connector:
-
-```bash
-curl -X POST -H "Content-Type: application/json" \
-  --data @infra/local/debezium/outbox-connector.json \
-  localhost:8083/connectors
-```
-
-The connector uses Debezium's `EventRouter`, which expects the columns `id`, `aggregatetype`, `aggregateid`, `type` and `payload`, and routes each row to the topic `tern.<aggregatetype>`. The credentials in the JSON file match the defaults in `.env.example`; change both together.
-
-### Edge caches
-
-`edge-1` and `edge-2` forward cache misses to the redirect service on your machine at port 8081 (`host.docker.internal:8081`). Until that service runs, they answer 503.
-
-```bash
-curl -I localhost:6081/abc   # X-Edge: edge-1, X-Cache: MISS then HIT
-curl -I localhost:6082/abc   # a separate cache: its own first MISS
-
-# disabling a link means purging every edge
-curl -X PURGE localhost:6081/abc
-curl -X PURGE localhost:6082/abc
-```
-
-Redirects without a `Cache-Control` header are cached for 60 seconds and 404s for 10 seconds. If the backend is down, an edge serves its stale copy for up to an hour.
+- [Short codes](docs/short-codes.md): how codes are made unique without collisions
+- [Local development](docs/local-development.md): every service in the local stack and how to experiment with it
