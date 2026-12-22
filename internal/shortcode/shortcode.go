@@ -16,8 +16,12 @@ const (
 )
 
 var (
+	// ErrOutOfRange means Encode was given a number >= Max.
 	ErrOutOfRange = errors.New("shortcode: number out of range")
-	ErrInvalid    = errors.New("shortcode: invalid code")
+
+	// ErrInvalid means Decode was given a string that is not a code
+	// this package could have produced.
+	ErrInvalid = errors.New("shortcode: invalid code")
 )
 
 // Codec scrambles with a fixed set of keys. Never change the keys after launch.
