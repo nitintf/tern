@@ -1,0 +1,24 @@
+# sqlc reads the goose migrations as the schema (it skips the Down
+# sections), checks every query against it, and writes Go code.
+# Regenerate with: make generate
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: internal/store/postgres/queries
+    gen:
+      go:
+        package: db
+        out: internal/store/postgres/db
+        sql_package: pgx/v5
+        initialisms: [id, url]
+        overrides:
+          # Plain time.Time, and *time.Time for nullable columns, instead
+          # of pgtype.Timestamptz, so the mapping to link.Link is direct.
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true

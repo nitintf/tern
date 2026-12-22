@@ -1,0 +1,8 @@
+# Generates Go code from contracts/ into internal/, keeping the folder
+# layout: contracts/events/v1/link.proto -> internal/events/v1/link.pb.go.
+# Regenerate with: make generate
+version: v2
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: internal
+    opt: paths=source_relative

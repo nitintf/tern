@@ -1,0 +1,11 @@
+# Protobuf contracts for events. The module root is contracts/, so
+# contracts/events/v1/link.proto is the package events.v1.
+version: v2
+modules:
+  - path: contracts
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - WIRE_JSON
