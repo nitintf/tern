@@ -21,12 +21,16 @@ import (
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/idempotency"
 	"github.com/nitintf/tern/internal/link"
+	"github.com/nitintf/tern/internal/store"
 )
 
 // Store is what the API needs from storage. *postgres.Store implements it.
 type Store interface {
 	CreateLink(ctx context.Context, l link.Link) (link.Link, error)
 	GetLinkByCode(ctx context.Context, code string) (link.Link, error)
+	// ListLinks returns up to limit of ownerID's links, newest first,
+	// after the cursor (nil for the first page).
+	ListLinks(ctx context.Context, ownerID int64, after *store.LinkCursor, limit int) ([]link.Link, error)
 	// DisableLink turns the link off if ownerID owns it, and returns
 	// store.ErrNotFound if not.
 	DisableLink(ctx context.Context, code string, ownerID int64, now time.Time) (link.Link, error)
@@ -108,6 +112,7 @@ func (h *Handler) Mount(r chi.Router) {
 		}
 		r.Use(auth.RequireUser)
 
+		r.Get("/", h.listLinks)
 		r.With(create...).Post("/", h.createLink)
 		r.Get("/{code}", h.getLink)
 		r.Delete("/{code}", h.disableLink)

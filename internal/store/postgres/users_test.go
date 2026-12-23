@@ -115,3 +115,39 @@ func TestGetUserNotFound(t *testing.T) {
 		t.Errorf("error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestListLinks(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	owner := newUser(t, s)
+	var created []string
+	for range 3 {
+		l := newLink(t, s, pool)
+		l.OwnerID = owner.ID
+		if _, err := s.CreateLink(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		created = append([]string{l.Code}, created...) // newest first
+	}
+
+	first, err := s.ListLinks(ctx, owner.ID, nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := first[len(first)-1]
+	rest, err := s.ListLinks(ctx, owner.ID, &store.LinkCursor{CreatedAt: last.CreatedAt, ID: last.ID}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range append(first, rest...) {
+		got = append(got, l.Code)
+	}
+	if diff := cmp.Diff(created, got); diff != "" {
+		t.Errorf("listed codes (-want +got):\n%s", diff)
+	}
+
+	if others, _ := s.ListLinks(ctx, newUser(t, s).ID, nil, 10); len(others) != 0 {
+		t.Errorf("another user lists %d links, want 0", len(others))
+	}
+}

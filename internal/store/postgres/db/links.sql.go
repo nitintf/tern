@@ -169,6 +169,102 @@ func (q *Queries) GetLinkByCode(ctx context.Context, code string) (Link, error) 
 	return i, err
 }
 
+const listLinksByOwner = `-- name: ListLinksByOwner :many
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+FROM links
+WHERE owner_id = $1
+ORDER BY created_at DESC, id DESC
+LIMIT $2
+`
+
+type ListLinksByOwnerParams struct {
+	OwnerID  *int64
+	RowLimit int32
+}
+
+// The first page of a user's links, newest first.
+func (q *Queries) ListLinksByOwner(ctx context.Context, arg ListLinksByOwnerParams) ([]Link, error) {
+	rows, err := q.db.Query(ctx, listLinksByOwner, arg.OwnerID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Link
+	for rows.Next() {
+		var i Link
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Custom,
+			&i.URL,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.DisabledAt,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLinksByOwnerBefore = `-- name: ListLinksByOwnerBefore :many
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+FROM links
+WHERE owner_id = $1
+  AND (created_at, id) < ($2::timestamptz, $3::bigint)
+ORDER BY created_at DESC, id DESC
+LIMIT $4
+`
+
+type ListLinksByOwnerBeforeParams struct {
+	OwnerID         *int64
+	BeforeCreatedAt time.Time
+	BeforeID        int64
+	RowLimit        int32
+}
+
+// The page after a cursor: links older than the last one seen. Two
+// queries instead of one with an optional cursor, so each has one plan
+// that uses links_owner_created_idx.
+func (q *Queries) ListLinksByOwnerBefore(ctx context.Context, arg ListLinksByOwnerBeforeParams) ([]Link, error) {
+	rows, err := q.db.Query(ctx, listLinksByOwnerBefore,
+		arg.OwnerID,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Link
+	for rows.Next() {
+		var i Link
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Custom,
+			&i.URL,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.DisabledAt,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextCodeBlock = `-- name: NextCodeBlock :one
 
 SELECT nextval('link_code_seq')::bigint AS block_start

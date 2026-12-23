@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,7 +19,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/go-cmp/cmp"
+	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/httpx"
@@ -74,6 +76,39 @@ func (f *fakeStore) DisableLink(_ context.Context, code string, ownerID int64, n
 	l.Disable(now)
 	f.links[code] = l
 	return l, nil
+}
+
+func (f *fakeStore) ListLinks(_ context.Context, ownerID int64, after *store.LinkCursor, limit int) ([]link.Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []link.Link
+	for _, l := range f.links {
+		if l.OwnerID != ownerID {
+			continue
+		}
+		if after != nil && !olderThan(l, *after) {
+			continue
+		}
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b link.Link) int {
+		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// olderThan reports whether l sorts after the cursor, newest first.
+func olderThan(l link.Link, c store.LinkCursor) bool {
+	if l.CreatedAt.Equal(c.CreatedAt) {
+		return l.ID < c.ID
+	}
+	return l.CreatedAt.Before(c.CreatedAt)
 }
 
 func (f *fakeStore) Ping(context.Context) error { return f.failing }
@@ -187,7 +222,7 @@ func TestCreateLinkGenerated(t *testing.T) {
 		Status:    "active",
 		CreatedAt: testNow,
 	}
-	if diff := cmp.Diff(want, got); diff != "" {
+	if diff := gocmp.Diff(want, got); diff != "" {
 		t.Errorf("response mismatch (-want +got):\n%s", diff)
 	}
 	if loc := rr.Header().Get("Location"); loc != "/links/"+got.Code {
@@ -223,7 +258,7 @@ func TestCreateLinkAliasAndExpiry(t *testing.T) {
 		CreatedAt: testNow,
 		ExpiresAt: &exp,
 	}
-	if diff := cmp.Diff(want, decode[linkResponse](t, rr)); diff != "" {
+	if diff := gocmp.Diff(want, decode[linkResponse](t, rr)); diff != "" {
 		t.Errorf("response mismatch (-want +got):\n%s", diff)
 	}
 
@@ -414,5 +449,44 @@ func TestOtherUsersLinkIsHidden(t *testing.T) {
 	}
 	if rr := s.doAs(t, 1, http.MethodGet, "/links/mine", ""); rr.Code != http.StatusOK {
 		t.Errorf("GET as the owner: status = %d, want 200", rr.Code)
+	}
+}
+
+func TestListLinksPages(t *testing.T) {
+	s := newTestServer(t)
+	for _, alias := range []string{"one", "two", "three"} {
+		if rr := s.do(t, http.MethodPost, "/links", `{"url":"https://example.com","alias":"`+alias+`"}`); rr.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d", alias, rr.Code)
+		}
+	}
+	s.doAs(t, 2, http.MethodPost, "/links", `{"url":"https://example.com","alias":"theirs"}`)
+
+	var codes []string
+	cursor := ""
+	for range 3 {
+		rr := s.do(t, http.MethodGet, "/links?limit=2&cursor="+cursor, "")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, body %s", rr.Code, rr.Body)
+		}
+		page := decode[listLinksResponse](t, rr)
+		for _, l := range page.Links {
+			codes = append(codes, l.Code)
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+	// All created at testNow, so the ID breaks the tie: newest ID first.
+	if diff := gocmp.Diff([]string{"three", "two", "one"}, codes); diff != "" {
+		t.Errorf("listed codes (-want +got):\n%s", diff)
+	}
+}
+
+func TestListLinksBadParams(t *testing.T) {
+	s := newTestServer(t)
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "cursor=***", "cursor=bm9wZQ"} {
+		if rr := s.do(t, http.MethodGet, "/links?"+q, ""); rr.Code != http.StatusBadRequest {
+			t.Errorf("?%s: status = %d, want 400", q, rr.Code)
+		}
 	}
 }

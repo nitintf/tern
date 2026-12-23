@@ -177,6 +177,35 @@ func toLink(r db.Link) link.Link {
 	}
 }
 
+// ListLinks returns up to limit links owned by ownerID, newest first,
+// starting after the cursor (nil for the first page). It reads the
+// primary, so a link created a moment ago is listed.
+func (s *Store) ListLinks(ctx context.Context, ownerID int64, after *store.LinkCursor, limit int) ([]link.Link, error) {
+	q := db.New(s.primary)
+	var (
+		rows []db.Link
+		err  error
+	)
+	if after == nil {
+		rows, err = q.ListLinksByOwner(ctx, db.ListLinksByOwnerParams{OwnerID: &ownerID, RowLimit: int32(limit)})
+	} else {
+		rows, err = q.ListLinksByOwnerBefore(ctx, db.ListLinksByOwnerBeforeParams{
+			OwnerID:         &ownerID,
+			BeforeCreatedAt: after.CreatedAt,
+			BeforeID:        int64(after.ID), // the sequence max is far below 2^63
+			RowLimit:        int32(limit),
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list links: %w", err)
+	}
+	links := make([]link.Link, len(rows))
+	for i, r := range rows {
+		links[i] = toLink(r)
+	}
+	return links, nil
+}
+
 // ownerToDB stores "no owner" (0) as NULL.
 func ownerToDB(id int64) *int64 {
 	if id == 0 {

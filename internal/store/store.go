@@ -51,3 +51,11 @@ type IdempotencyRecord struct {
 	Body        []byte
 	CreatedAt   time.Time
 }
+
+// LinkCursor marks where a page of links ended: the next page holds the
+// links created before it. CreatedAt and ID together are unique, so no
+// link is skipped or shown twice, even when two share a timestamp.
+type LinkCursor struct {
+	CreatedAt time.Time
+	ID        uint64
+}

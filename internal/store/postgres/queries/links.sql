@@ -47,3 +47,22 @@ WITH disabled AS (
     FROM disabled
 )
 SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM disabled;
+
+-- name: ListLinksByOwner :many
+-- The first page of a user's links, newest first.
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+FROM links
+WHERE owner_id = @owner_id
+ORDER BY created_at DESC, id DESC
+LIMIT @row_limit;
+
+-- name: ListLinksByOwnerBefore :many
+-- The page after a cursor: links older than the last one seen. Two
+-- queries instead of one with an optional cursor, so each has one plan
+-- that uses links_owner_created_idx.
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+FROM links
+WHERE owner_id = @owner_id
+  AND (created_at, id) < (@before_created_at::timestamptz, @before_id::bigint)
+ORDER BY created_at DESC, id DESC
+LIMIT @row_limit;
