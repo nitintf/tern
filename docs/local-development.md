@@ -56,17 +56,13 @@ docker compose -f docker-compose.local.yml exec redis-2 redis-cli -p 7002 cluste
 
 When `redis-1` starts again it rejoins as a replica.
 
+`make down` removes the Docker network, so the next `make up` gives every node a new IP while their saved cluster config (`nodes.conf`, in the volumes) still lists the old ones. The `redis-cluster-init` job notices the cluster is down and introduces the nodes to each other again at their new addresses.
+
 ## Debezium and the outbox
 
 Debezium reads committed changes from the primary's write-ahead log. With the outbox pattern, the API inserts a link and an `outbox` row in one transaction, and Debezium publishes each outbox row to Kafka, so no event is lost if a process crashes.
 
-Once the `outbox` table exists, register the connector:
-
-```bash
-curl -X POST -H "Content-Type: application/json" \
-  --data @infra/local/debezium/outbox-connector.json \
-  localhost:8083/connectors
-```
+`make dev` registers the connector before the worker starts (`scripts/register-debezium.sh`, also `make debezium`). It needs the `outbox` table, so run `make migrate-up` once on a fresh database.
 
 Each message's key is the link's code, its value is a protobuf `events.v1.LinkEvent`, and an `eventType` header names the event. To read one:
 

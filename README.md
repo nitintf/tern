@@ -104,16 +104,20 @@ make test-integration   # store tests against the real primary and replica
 tern/
 ├── cmd/                      # one folder per binary: api, redirect, worker
 ├── internal/                 # code only this module can import
+│   ├── analytics/            # ClickHouse: the clicks table, batch inserts, stats queries
 │   ├── api/                  # links API handlers
 │   ├── auth/                 # accounts, email sign-in links, OAuth login, sessions
 │   ├── cache/                # in-process LRU cache with TTLs, sharded
+│   ├── clicks/               # click events: encoding, unique-visitor hash, non-blocking publisher
 │   ├── config/               # env loading and validation, one struct per binary
 │   ├── email/                # transactional email: embedded templates, Resend and log drivers
 │   ├── httpx/                # chi router and shared middleware: request IDs, logs, rate limits
 │   ├── idempotency/          # Idempotency-Key support for safe retries
+│   ├── kafkax/               # Kafka client setup and the at-least-once consume loop
 │   ├── logging/              # slog setup; request IDs on every line
 │   ├── link/                 # the Link type and its rules: URL checks, aliases, expiry
 │   ├── outbox/               # outbox cleanup and Debezium status
+│   ├── purge/                # removes a changed link from Redis, memory and the CDN
 │   ├── redirect/             # the read path: cache layers, singleflight, GET /{code}
 │   ├── redisx/               # Redis Cluster client setup
 │   ├── shortcode/            # sequence numbers to 7-character codes, ID blocks
@@ -149,12 +153,14 @@ Next:
 - [x] User accounts: passwordless sign-in by emailed link or code (Resend, React Email templates), Google and GitHub login (goth) and connecting them from settings, server-side sessions in Postgres (scs)
 - [x] `redirect` binary: in-process LRU, Redis Cluster, Postgres replica, singleflight, k6 load test
 - [ ] API keys for programs
-- [ ] `worker` consumers: cache purges, URL rescans
-- [ ] Click events into ClickHouse
+- [x] `worker` consumer: cache purges on link changes (Redis, every redirect's memory, CDN edges), in under a second
+- [x] Click events: Kafka from `redirect`, ClickHouse via `worker`, stats in the API and dashboard
+- [ ] `worker` consumer: URL rescans
 - [ ] Load tests, metrics and tracing
 
 ## Design notes
 
 - [Short codes](docs/short-codes.md): how codes are made unique without collisions
-- [The redirect path](docs/redirect.md): the cache layers, what happens when one fails, and load test numbers
+- [The redirect path](docs/redirect.md): the cache layers, purging them, what happens when one fails, and load test numbers
+- [Analytics](docs/analytics.md): clicks from a redirect to the dashboard, unique visitors without storing IPs
 - [Local development](docs/local-development.md): every service in the local stack and how to experiment with it

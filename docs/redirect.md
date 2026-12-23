@@ -10,7 +10,7 @@ request ─▶ CDN edge (Varnish locally) ─▶ memory ─▶ Redis Cluster ─
 ```
 
 1. **Memory** (`internal/cache`): an LRU in each process, 100,000 entries by default. A hit is a map lookup under a mutex, about 45 ns. It is split into 64 shards, each with its own lock, so goroutines serving different codes rarely wait on each other.
-2. **Redis Cluster**: shared by every redirect instance, so a link one instance read from Postgres is a Redis hit for the others. Keys are `tern:link:v1:<code>`, values small JSON (`{"u":"https://..."}`).
+2. **Redis Cluster**: shared by every redirect instance, so a link one instance read from Postgres is a Redis hit for the others. Keys are `tern:link:v2:<code>`, values small JSON (`{"u":"https://...","i":148001,"o":43}`: URL, link ID, owner).
 3. **The Postgres replica**: the source of truth. The service never writes, so it never connects to the primary.
 
 Every layer stores **what the lookup found**, not the answer: the URL, the expiry time, whether the link is disabled. The status (302, or 410 for expired) is worked out per request, so a cached entry never goes stale just because time passed.
@@ -38,9 +38,32 @@ The shared lookup runs on its own context, not the first caller's. If that clien
 
 Errors are never cached: the next request tries again.
 
-## Staleness
+## When a link changes
 
-Disabling a link doesn't reach the caches yet. Until the worker purges them on `link.disabled` events, a disabled link can keep redirecting for up to about 12 minutes (the Redis TTL with its jitter, plus 30 seconds in memory and 60 at the edge). That is why the Redis TTL is 10 minutes and not hours. Once purging is in place, it can grow.
+Every cache would keep a disabled link redirecting until its copy expired: up to about 12 minutes. Instead, the worker purges it (`internal/purge`):
+
+```
+DELETE /links/x ─▶ links + outbox row ─▶ Debezium ─▶ tern.link ─▶ worker
+                     (one transaction)                               │
+        ┌────────────────────────────┬───────────────────────────────┤
+        ▼                            ▼                               ▼
+  DEL tern:link:v2:x     PUBLISH tern:link:invalidate x       PURGE /x on each edge
+   (Redis)                (every redirect drops x from memory)  (Varnish; Cloudflare's API in production)
+```
+
+Measured locally: a disabled link answered 410 **0.68 seconds** after the `DELETE`.
+
+- Created links are purged too, because the code may be cached as "not found" from a visit before it existed.
+- **Each purge runs twice**, the second time 5 seconds later. Events come from the primary, but redirects read the replica. A redirect that misses right after the first purge can read the old row from a replica a few milliseconds behind, and cache it again. The second purge clears that ("delayed double delete").
+- A redirect instance that loses its Redis connection misses the messages sent meanwhile. Its memory entries still expire within 30 seconds.
+- An edge that can't be purged is logged, not retried forever: edges keep a redirect for 60 seconds at most.
+- Redis failing **is** retried: the consumer doesn't commit the batch, so it runs again.
+
+## Clicks
+
+Each `GET` answered with a 302 publishes a click to the `tern.clicks` topic (`internal/clicks`). `HEAD` requests (link checkers) and 404s and 410s don't. Publishing never waits: clicks are buffered and sent in batches of up to 20 ms. When 50,000 are waiting, because Kafka is down or slow, new ones are dropped and counted. A redirect is never slower because of analytics.
+
+Kafka is optional for this service: without `TERN_KAFKA_BROKERS` it redirects the same and records nothing. See [analytics.md](analytics.md) for the rest of the way.
 
 ## Load test
 
