@@ -12,7 +12,7 @@ GOOSE     = go tool goose -dir migrations
 BUF       = go tool -modfile=tools/buf.mod buf
 
 .PHONY: help run generate proto-lint proto-breaking test-integration migrate-up migrate-down migrate-status migrate-new fmt fmt-check lint vet test race fuzz cover tidy check \
-        up up-failover down reset ps logs dev hooks emails emails-check emails-preview loadtest-seed loadtest loadtest-clean web-install web-dev web-build
+        up up-failover down reset ps logs dev hooks emails emails-check emails-preview debezium loadtest-seed loadtest loadtest-clean web-install web-dev web-build
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -82,6 +82,9 @@ tidy: ## Tidy go.mod and go.sum
 	go mod tidy
 
 check: fmt-check vet lint proto-lint race ## Everything CI should run
+
+debezium: ## Register the Debezium outbox connector (make dev does this)
+	scripts/register-debezium.sh
 
 ## Load tests (k6 runs in Docker; nothing to install)
 N        ?= 10000

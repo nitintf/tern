@@ -21,12 +21,13 @@ procs:
       send-keys: ["<C-c>"]
 
   api:
-    shell: scripts/wait-for-infra.sh pg-primary && make run CMD=api
+    shell: scripts/wait-for-infra.sh pg-primary clickhouse && make run CMD=api
     stop:
       send-keys: ["<C-c>"]
 
   worker:
-    shell: scripts/wait-for-infra.sh pg-primary && make run CMD=worker
+    # Registers the Debezium connector first, so link events reach Kafka.
+    shell: scripts/wait-for-infra.sh pg-primary redpanda redis-cluster-init clickhouse && scripts/register-debezium.sh && make run CMD=worker
     stop:
       send-keys: ["<C-c>"]
 
