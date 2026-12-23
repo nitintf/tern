@@ -47,6 +47,10 @@ type Link struct {
 	// DisabledAt is when the link was turned off, by its owner or because
 	// it was flagged as malicious. Nil means it is enabled.
 	DisabledAt *time.Time
+
+	// OwnerID is the ID of the user who created the link. 0 means no
+	// owner: links made before accounts existed.
+	OwnerID int64
 }
 
 // Status says whether a link redirects.

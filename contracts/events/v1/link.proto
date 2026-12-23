@@ -51,4 +51,6 @@ message Link {
   google.protobuf.Timestamp expires_at = 6;
   // Unset while the link is active.
   google.protobuf.Timestamp disabled_at = 7;
+  // The user who created the link. 0 when it has no owner.
+  int64 owner_id = 8;
 }

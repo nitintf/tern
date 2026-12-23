@@ -50,6 +50,7 @@ func toProto(l link.Link) *eventsv1.Link {
 		CreatedAt:  timestamppb.New(l.CreatedAt),
 		ExpiresAt:  optionalTime(l.ExpiresAt),
 		DisabledAt: optionalTime(l.DisabledAt),
+		OwnerId:    l.OwnerID,
 	}
 }
 
