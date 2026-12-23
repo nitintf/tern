@@ -1,0 +1,35 @@
+# Strings shared by every feature.
+brand: Tern
+nav:
+  label: Dashboard
+  overview: Overview
+  links: Links
+  analytics: Analytics
+  settings: Settings
+actions:
+  newLink: New link
+  copy: Copy
+  copied: Copied {{value}}
+  copyFailed: Could not copy. Select the text and copy it by hand.
+  cancel: Cancel
+  close: Close
+  retry: Try again
+  signOut: Sign out
+  backToSite: Back to site
+account:
+  plan: Tern Cloud
+errors:
+  generic: Something went wrong on our side. Try again.
+  network: Can't reach Tern. Check your connection and try again.
+  rateLimited: Too many attempts. Wait a minute and try again.
+  notFoundTitle: Page not found
+  notFoundBody: There's nothing at this address.
+  goHome: Go to your links
+chart:
+  sampleView: Show as
+  chart: Chart
+  table: Table
+  day: Day
+range:
+  label: Time range
+  days: "{{count}} days"

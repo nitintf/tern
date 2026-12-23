@@ -1,0 +1,70 @@
+# Strings for the sign-in and sign-up pages.
+panel:
+  kicker: Tern Cloud
+  title: "Long URLs in.\nShort links out."
+  body: Create, share and manage short links from one dashboard. Running your own Tern? Sign in on your server instead.
+  previewLabel: New link
+  previewState: Ready
+  active: Active
+  facts:
+    - Custom aliases
+    - Links that expire
+    - Google and GitHub login
+login:
+  kicker: Sign in
+  title: Welcome back
+  subtitle: Sign in to Tern Cloud to manage your links.
+  submit: Email me a sign-in link
+  switchPrompt: New to Tern?
+  switchLink: Create an account
+signup:
+  kicker: Create account
+  title: Start shortening
+  subtitle: One account for the dashboard and the API.
+  submit: Email me a link
+  switchPrompt: Already have an account?
+  switchLink: Sign in
+pending: One moment
+orEmail: Or with email
+noPassword: No password. We email you a link and a code that work for {{loginMinutes}} minutes.
+oauth:
+  google: Continue with Google
+  github: Continue with GitHub
+  googleShort: Google
+  githubShort: GitHub
+fields:
+  email: Email
+  emailPlaceholder: you@example.com
+  code: Code
+check:
+  kicker: Check your email
+  title: Open the link we sent
+  body: "We sent a sign-in link to {{email}}. Reading it on another device? Enter the {{codeLength}}-digit code from the email instead."
+  submit: Sign in with code
+  changeEmail: Use a different email
+  resend: Send again
+  resendIn: Send again in {{seconds}}s
+  resent: A new email is on its way. Only the newest link and code work.
+verify:
+  kicker: Sign in
+  title: Signing you in
+  body: One moment.
+  failedTitle: That link didn't work
+  again: Send a new link
+validation:
+  emailRequired: Enter your email.
+  emailInvalid: That doesn't look like an email address.
+  codeInvalid: Enter the {{codeLength}}-digit code from the email.
+# Keyed by the API's error code.
+errors:
+  invalid_email: That doesn't look like an email address.
+  invalid_link: This link has expired or was already used. Links work once, for {{loginMinutes}} minutes.
+  invalid_code: That code is wrong or has expired. Check the newest email, or send a new one.
+  too_many_emails: Too many emails to this address. Use the newest one, or try again in an hour.
+# Keyed by ?auth_error= after a Google or GitHub round trip.
+oauthErrors:
+  account_exists: An account with that email already exists. Sign in with your email, then connect Google or GitHub in settings.
+  no_email: That account didn't share an email address with us.
+  cancelled: Sign-in was cancelled.
+  expired: That sign-in attempt expired. Try again.
+  failed: Sign-in failed. Try again.

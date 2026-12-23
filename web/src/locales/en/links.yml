@@ -1,0 +1,152 @@
+# Strings for the links pages.
+page:
+  kicker: Links
+  title: Your links
+  subtitle: Every short link you have made on {{domain}}. Open one for its clicks and QR code.
+search:
+  label: Search links
+  placeholder: Search links by code or destination
+stats:
+  total: Loaded
+  active: Active
+  disabled: Disabled
+  more: More links exist; load them to include them here.
+filters:
+  label: Filter by status
+  all: All
+  active: Active
+  expired: Expired
+  disabled: Disabled
+sort:
+  label: Sort
+  newest: Newest first
+  oldest: Oldest first
+table:
+  shortLink: Short link
+  destination: Destination
+  status: Status
+  created: Created
+  actions: Actions
+  alias: Alias
+  loading: Loading links
+  showing_one: Showing {{count}} link
+  showing_other: Showing {{count}} links
+  loadMore: Load more
+  loadingMore: Loading
+  allLoaded: That's all of them.
+status:
+  active: Active
+  expired: Expired
+  disabled: Disabled
+statusNote:
+  never: Never expires
+  expires: Expires {{date}}
+  expired: Expired {{date}}
+  disabled: Disabled {{date}}
+row:
+  copy: Copy {{link}}
+  copyTooltip: Copy link
+  more: More actions for {{link}}
+  details: View details
+  openDestination: Open destination
+  disable: Disable link
+empty:
+  filteredKicker: No matches
+  filteredTitle: No links match this filter.
+  clearFilters: Clear filters
+firstRun:
+  kicker: Welcome
+  title: Make your first short link.
+  urlLabel: Long URL
+  placeholder: https://example.com/a/very/long/page?utm_source=newsletter
+  submit: Shorten
+  fullForm: Want a custom alias or an expiry? Use the full form
+  steps:
+    - title: Paste a long URL
+      body: Anything that starts with http or https.
+    - title: Share the short one
+      body: Short enough for a post, a slide or a printed QR code.
+    - title: See who clicks
+      body: Clicks by day, country and device, once analytics are on.
+create:
+  breadcrumb: New link
+  kicker: New link
+  title: Shorten a link
+  subtitle: Paste a long URL. Pick an alias if you want a readable one, and an expiry if the link is for a limited time.
+  url: Destination URL
+  urlPlaceholder: https://example.com/a/very/long/page
+  urlHint: http or https only. Up to {{urlMax}} characters.
+  codeLabel: Short code
+  random: Random
+  randomHint: Tern picks 7 characters, like ejQ3f0S
+  custom: Custom alias
+  customHint: A word you choose, like launch-day
+  alias: Alias
+  aliasHint: "{{aliasMin}} to {{aliasMax}} characters: letters, digits, - and _. Once taken, an alias is never reused."
+  expires: Expires
+  expiry:
+    never: Never
+    1d: 1 day
+    7d: 7 days
+    30d: 30 days
+    custom: Pick date
+  expiresAt: Expiry date and time
+  expiresHint: After it expires the link shows an "expired" page. You can't extend it later.
+  submit: Create link
+  pending: Creating
+  created: Created {{link}}
+  preview: Preview
+  previewReady: Ready
+  previewLabel: Your short link
+  previewGoesTo: Goes to {{host}}
+  previewExpires: Expires
+  previewNever: Never
+  previewRedirect: Redirect
+  idempotency: Pressing Create twice won't make two links. A retry of the same request returns the first link.
+detail:
+  breadcrumb: Links
+  customTag: Custom alias
+  copy: Copy link
+  copied: Copied
+  disable: Disable
+  disabled: Disabled
+  qr: QR code
+  downloadSvg: SVG
+  downloadPng: PNG
+  details: Details
+  code: Code
+  created: Created
+  expires: Expires
+  never: Never
+  disabledAt: Disabled
+  redirect: Redirect
+  immutable: A short link always points to the same destination. To send people somewhere else, make a new link and disable this one.
+  notFoundTitle: No such link
+  notFoundBody: It doesn't exist, or it belongs to someone else.
+disable:
+  title: Disable link
+  body: People who open {{link}} will see a "link disabled" page instead of your destination. The code stays yours and can't be reused.
+  cache: Browsers that cached the redirect may keep using it for a short while.
+  keep: Keep it active
+  confirm: Disable link
+  done: "{{link}} is disabled"
+validation:
+  urlRequired: Enter the URL to shorten.
+  urlInvalid: Enter a full http or https URL.
+  urlLong: Use at most {{urlMax}} characters.
+  aliasRequired: Enter an alias, or switch to a random code.
+  aliasLength: Use {{aliasMin}} to {{aliasMax}} characters.
+  aliasChars: Use only letters, digits, - and _.
+  aliasEdges: Start and end with a letter or digit.
+  aliasSevenChars: A 7-character alias needs a - or _ so it can't clash with generated codes.
+  aliasReserved: That alias is reserved.
+  expiryRequired: Pick a date and time.
+  expiryPast: Pick a time in the future.
+# Keyed by the API's error code.
+errors:
+  invalid_url: Enter a full http or https URL.
+  invalid_alias: That alias isn't allowed.
+  code_taken: That alias is already taken.
+  invalid_expiry: Pick a time in the future.
+  not_found: That link doesn't exist.
+  unavailable: Can't create links right now. Try again in a moment.

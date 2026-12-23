@@ -1,0 +1,152 @@
+# Strings for the public landing page at /.
+nav:
+  label: Main
+  product: Product
+  cloud: Cloud
+  selfHost: Self-host
+  docs: Docs
+  github: Tern on GitHub
+  signIn: Sign in
+  getStarted: Get started
+  dashboard: Open dashboard
+
+hero:
+  kicker: Open-source link management
+  title: Short links that fly far
+  body: Create short links from the dashboard or the API, and send every visitor on in milliseconds. Use Tern Cloud, or run the same open-source code on your own servers.
+  cloud: Start on Tern Cloud
+  selfHost: Self-host Tern
+  flowIn: Your links
+  flowOut: Your visitors
+  diagram: "How Tern works: your dashboard, visitor clicks, the API and team logins go into Tern, which runs an API, a redirect service and a worker. Out come short links, redirects, link events and click stats."
+  inputs: [Dashboard, Visitor click, REST API, Team login]
+  outputs: [Short link, 302 redirect, Link events, Click stats]
+  core: Tern
+  services: [API, Redirect, Worker]
+
+deploy:
+  kicker: Two ways to run it
+  title: Our cloud or your servers
+  body: Tern Cloud and self-hosted Tern run the same code and the same API. Start with one and switch to the other when you need to.
+  cloud:
+    title: Tern Cloud
+    tag: Managed
+    body: "We run Tern for you: servers, scaling, backups and updates. Sign up and create your first link in a minute."
+    points: Nothing to install / Updates included / Google and GitHub login
+    cta: Start on Tern Cloud
+  selfHosted:
+    title: Self-hosted
+    tag: Open source
+    body: Run the same Tern on your own servers. Your database, your domain, and your links and clicks never leave your network.
+    points: Your infrastructure / Your data / The full source code
+    cta: Read the self-hosting guide
+
+product:
+  kicker: The product
+  title: Everything a short link needs
+  body: Pick a feature to see it in Tern.
+  features:
+    - title: Links people can read
+      body: Pick your own alias like /launch-day, or let Tern make a short 7-character code that never collides.
+      file: New link
+      lang: Dashboard
+      code: |
+        Destination
+          https://example.com/blog/2026/launch?utm_source=newsletter
+
+        Short link
+          tern.li/launch-day             custom alias
+
+        Expires
+          31 Jan 2027, 23:59
+
+        [ Create link ]
+
+
+        Recent links
+          tern.li/launch-day          active
+          tern.li/ejQ3f0S             active
+          tern.li/spring-sale         disabled
+    - title: Redirects in milliseconds
+      body: Most clicks are answered by a cache close to the visitor, so a short link never feels slower than the page behind it.
+      file: A click on tern.li/launch-day
+      lang: Timeline
+      code: |
+        00 ms   visitor opens tern.li/launch-day
+        02 ms   edge cache: hit
+        03 ms   302 Found
+                Location: https://example.com/blog/2026/launch
+
+
+        On a cache miss
+        00 ms   edge cache: miss
+        04 ms   redirect service: found in memory
+        06 ms   302 Found, and the edge keeps a copy
+    - title: An API you can retry
+      body: Create links from your own code. Send a request twice by accident and you still get one link, never a duplicate.
+      file: terminal
+      lang: bash
+      code: |
+        $ curl -X POST https://api.tern.li/links \
+            -H "Idempotency-Key: 7f3c9a" \
+            -d '{"url": "https://example.com/launch"}'
+
+        HTTP/1.1 201 Created
+        {"code": "ejQ3f0S", "status": "active"}
+
+        # The network dropped. Send it again:
+        $ curl -X POST ... -H "Idempotency-Key: 7f3c9a"
+
+        HTTP/1.1 201 Created
+        Idempotent-Replayed: true
+        {"code": "ejQ3f0S", "status": "active"}
+    - title: Accounts you control
+      body: Sign in with email, Google or GitHub. See where you are signed in, and sign out of any device.
+      file: Account
+      lang: Sessions
+      code: |
+        Signed in as ann@example.com
+        Login methods   Email link, GitHub
+
+        Active sessions
+          MacBook, Chrome       this device
+          iPhone, Safari        2 hours ago
+          Work laptop, Firefox  yesterday
+
+        [ Sign out of all devices ]
+
+        Every session ends at once, on every device.
+
+openSource:
+  kicker: Open source
+  title: No lock-in, by design
+  body: The code that runs Tern Cloud is the code you can read, change and run yourself.
+  pillars:
+    - title: Read every line
+      body: Everything Tern Cloud runs is in the public repository. Nothing is hidden behind the hosted version.
+    - title: Keep your data
+      body: Self-hosted, your links and click history live in your own database and never touch our servers.
+    - title: One API everywhere
+      body: Scripts written against Tern Cloud work against your own server. Change the address and nothing else.
+
+start:
+  kicker: Start here
+  title: Shorten your first link today.
+  body: Sign up on Tern Cloud with your email, Google or GitHub, or deploy Tern on your own servers.
+  cloud: Start on Tern Cloud
+  selfHost: Self-host Tern
+
+footer:
+  about: Open-source link management. Host it yourself or use Tern Cloud. Named after the Arctic tern, which flies pole to pole every year.
+  product: Product
+  cloud: Tern Cloud
+  selfHosting: Self-hosting
+  features: Features
+  resources: Resources
+  docs: Docs
+  api: API reference
+  github: GitHub
+  account: Account
+  signIn: Sign in
+  signUp: Create account
+  tagline: Tern, open-source link management

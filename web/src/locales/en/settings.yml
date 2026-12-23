@@ -1,0 +1,51 @@
+# Strings for the settings page.
+kicker: Settings
+title: Account settings
+subtitle: Your login and your devices.
+profile:
+  title: Profile
+  body: The email you sign in with.
+  email: Email
+  emailHint: Changing your email isn't supported yet.
+  since: Member since
+signIn:
+  title: Sign-in methods
+  body: How you can get into this account. Connect Google or GitHub to sign in with one click.
+  email: Email link
+  emailBody: Always on. We email a sign-in link and code to {{email}}.
+  providers:
+    google: Google
+    github: GitHub
+  connect: Connect
+  disconnect: Disconnect
+  notConnected: Not connected. Connect it to sign in with {{provider}}.
+  connectedSince: Connected on {{date}}.
+  connectedDisabled: Connected on {{date}}, but this server no longer offers it.
+  noProviders: This server has no Google or GitHub sign-in turned on.
+  connected: "{{provider}} is connected. You can sign in with it now."
+  disconnected: "{{provider}} is disconnected."
+  connectErrors:
+    identity_taken: That account is already linked to another Tern account. Sign in to that one, disconnect it there, then try again.
+    already_connected: A different account from this provider is already connected. Disconnect it first.
+    cancelled: Connecting was cancelled.
+    expired: That attempt expired. Try connecting again.
+    failed: Connecting didn't work. Try again.
+sessions:
+  title: Sessions
+  body: Every device signed in to this account. Sign out any you don't recognise, or all of them at once.
+  listLabel: Signed-in devices
+  device: "{{browser}} on {{os}}"
+  unknownDevice: Unknown device
+  thisDevice: This device
+  activeNow: Active now
+  since: Signed in {{date}}
+  revoke: Sign out
+  revokeLabel: Sign out {{device}}
+  revoked: "{{device}} is signed out."
+  button: Sign out everywhere
+  confirmTitle: Sign out everywhere
+  confirmBody: This ends every session on every device, this one included. You'll need to sign in again.
+  confirm: Sign out everywhere
+  keep: Stay signed in
+errors:
+  not_found: That's already gone. The list is up to date now.

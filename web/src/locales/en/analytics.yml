@@ -1,0 +1,30 @@
+# Strings for click stats: the analytics page and the charts on other pages.
+page:
+  kicker: Analytics
+  title: Clicks
+  subtitle: Where your clicks come from, across all your links.
+kpi:
+  clicks: Clicks
+  unique: Unique visitors
+  uniqueNote: "{{percent}}% of clicks"
+  rangeNote: In the last {{count}} days
+chart:
+  title: Clicks per day
+  totalAll: "{{total}} clicks across all links"
+  totalLink: "{{total}} clicks on this link"
+  bar: "{{date}}: {{count}} clicks"
+  clicks_one: "{{count}} click"
+  clicks_other: "{{count}} clicks"
+breakdown:
+  clicks: Clicks
+  referrers: Referrers
+  countries: Countries
+  devices: Devices
+  browsers: Browsers
+  empty: No clicks yet.
+unavailable:
+  kicker: Not recorded yet
+  title: Click stats aren't on yet.
+  body: Links redirect as normal, but this Tern server doesn't count clicks yet. Once it does, charts show up here.
+errors:
+  not_found: No stats for that.

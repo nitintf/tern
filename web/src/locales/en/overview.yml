@@ -1,0 +1,16 @@
+# Strings for the overview page.
+kicker: Overview
+greeting:
+  morning: Good morning
+  afternoon: Good afternoon
+  evening: Good evening
+subtitle: How your links are doing over the last {{count}} days.
+kpi:
+  active: Active links
+  activeNote: Out of {{count}} loaded
+  created: Links made
+  createdNote: In the last {{count}} days
+recent:
+  title: Recently created
+  status: Status
+  all: All links

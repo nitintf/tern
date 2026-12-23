@@ -1,0 +1,367 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Tern design system.
+ *
+ * A warm light canvas, ink text, 1px hairlines and square corners. Coral
+ * (the logo's color) is the only accent. Labels and buttons are uppercase;
+ * headings are Host Grotesk at regular weight, never bold.
+ *
+ * shadcn components read the variables below, so restyling happens here,
+ * not in each component file.
+ */
+
+:root {
+  /* Palette */
+  --tern-canvas: #efeeea;
+  --tern-stone: #d7d6d3;
+  --tern-mist: #e6e5e1;
+  --tern-ink: #0d110f;
+  --tern-ink-muted: #515351;
+  --tern-hairline: #cbcbc8;
+  --tern-graphite: #171a1c;
+  --tern-graphite-raised: #212628;
+  --tern-graphite-hairline: #383e40;
+  --tern-graphite-muted: #b3babc;
+  --tern-coral: #e8553a;
+  --tern-coral-hover: #d9482e;
+  --tern-danger: #b3261e;
+
+  /* shadcn tokens, mapped onto the palette */
+  --background: var(--tern-canvas);
+  --foreground: var(--tern-ink);
+  --card: var(--tern-canvas);
+  --card-foreground: var(--tern-ink);
+  --popover: var(--tern-canvas);
+  --popover-foreground: var(--tern-ink);
+  --primary: var(--tern-coral);
+  --primary-foreground: var(--tern-ink);
+  --secondary: var(--tern-graphite);
+  --secondary-foreground: #ffffff;
+  --muted: var(--tern-stone);
+  --muted-foreground: var(--tern-ink-muted);
+  --accent: var(--tern-stone);
+  --accent-foreground: var(--tern-ink);
+  --destructive: var(--tern-danger);
+  --border: var(--tern-hairline);
+  --input: var(--tern-hairline);
+  --ring: var(--tern-ink);
+  --radius: 0px;
+
+  --pinstripe: repeating-linear-gradient(90deg, #0d110f0a 0, #0d110f0a 1px, transparent 0, transparent 3px);
+}
+
+@theme inline {
+  --font-sans: "Host Grotesk", Inter, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Tern colors as utilities: bg-graphite, text-coral, border-hairline ... */
+  --color-canvas: var(--tern-canvas);
+  --color-stone: var(--tern-stone);
+  --color-mist: var(--tern-mist);
+  --color-ink: var(--tern-ink);
+  --color-ink-muted: var(--tern-ink-muted);
+  --color-hairline: var(--tern-hairline);
+  --color-graphite: var(--tern-graphite);
+  --color-graphite-raised: var(--tern-graphite-raised);
+  --color-graphite-hairline: var(--tern-graphite-hairline);
+  --color-graphite-muted: var(--tern-graphite-muted);
+  --color-coral: var(--tern-coral);
+
+  /* Square corners and flat surfaces everywhere. */
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    line-height: 1.3;
+  }
+  h1, h2, h3, h4 {
+    font-weight: 400;
+  }
+  :focus-visible {
+    outline: 2px solid var(--tern-ink);
+    outline-offset: -2px;
+  }
+}
+
+/* Reusable pieces of the design system. */
+@utility pinstripe {
+  background-image: var(--pinstripe);
+}
+@utility label-caps {
+  font-size: 14px;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+@utility kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  &::before {
+    content: "";
+    flex: none;
+    width: 9px;
+    height: 9px;
+    background: var(--tern-coral);
+  }
+}
+
+/*
+ * shadcn components, restyled. These rules sit outside any layer so they
+ * win over the components' own utility classes, which is what restyling
+ * in CSS needs. Keep them to what the design system fixes: shape, height,
+ * type and borders.
+ */
+
+/*
+ * Buttons are matched by data-variant + data-size, which only Button sets:
+ * wrapped asChild by a dialog trigger or action, its data-slot changes.
+ */
+[data-variant][data-size] {
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+[data-variant][data-size="default"] { height: 48px; padding-inline: 24px; }
+[data-variant][data-size="sm"] { height: 40px; padding-inline: 16px; }
+[data-variant][data-size="lg"] { height: 56px; padding-inline: 32px; }
+[data-variant][data-size="icon"] { width: 44px; height: 44px; }
+[data-variant="default"][data-size]:hover { background: var(--tern-coral-hover); }
+[data-variant="secondary"][data-size]:hover { background: #2b3133; }
+[data-variant="outline"][data-size] { background: transparent; border-color: var(--tern-hairline); }
+[data-variant="outline"][data-size]:hover { background: var(--tern-stone); }
+[data-variant="destructive"][data-size] { background: var(--tern-danger); color: #ffffff; }
+[data-variant="destructive"][data-size]:hover { background: #962019; }
+[data-variant="link"][data-size] { text-transform: none; text-decoration: underline; text-underline-offset: 4px; }
+
+[data-slot="input"] {
+  height: 54px;
+  border-radius: 0;
+  background: #ffffff;
+  padding-inline: 16px;
+  font-size: 16px;
+  box-shadow: none;
+}
+[data-slot="input"][readonly] {
+  background: var(--tern-mist);
+}
+[data-slot="input"][aria-invalid="true"] {
+  border-color: var(--tern-danger);
+}
+[data-slot="input"]:focus-visible {
+  outline: 2px solid var(--tern-ink);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+[data-slot="label"],
+[data-slot="form-label"] {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+[data-slot="form-item"] {
+  gap: 8px;
+}
+[data-slot="form-label"][data-error="true"] {
+  color: inherit;
+}
+[data-slot="form-description"] {
+  font-size: 13px;
+  color: var(--tern-ink-muted);
+}
+[data-slot="form-message"] {
+  font-size: 13px;
+}
+
+[data-slot="alert-dialog-overlay"] {
+  background: #0d110f8c;
+}
+[data-slot="alert-dialog-content"] {
+  border-radius: 0;
+  border: 1px solid var(--tern-ink);
+  padding: 0;
+  gap: 0;
+  box-shadow: none;
+}
+[data-slot="alert-dialog-header"] {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--tern-hairline);
+  background-image: var(--pinstripe);
+}
+[data-slot="alert-dialog-title"] {
+  font-size: 15px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+[data-slot="alert-dialog-footer"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  border-top: 1px solid var(--tern-hairline);
+}
+[data-slot="alert-dialog-footer"] > * {
+  height: 56px;
+  border: 0;
+}
+
+[data-slot="badge"] {
+  border-radius: 0;
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: uppercase;
+  padding: 2px 8px;
+}
+
+[data-slot="dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  background: #0d110f8c;
+}
+[data-slot="dialog-content"] {
+  border-radius: 0;
+  border: 1px solid var(--tern-ink);
+  padding: 0;
+  gap: 0;
+  box-shadow: none;
+}
+[data-slot="dialog-header"] {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--tern-hairline);
+  background-image: var(--pinstripe);
+}
+[data-slot="dialog-title"] {
+  font-size: 15px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+[data-slot="dropdown-menu-content"],
+[data-slot="tooltip-content"] {
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-slot="dropdown-menu-content"] {
+  border: 1px solid var(--tern-hairline);
+  padding: 0;
+}
+[data-slot="dropdown-menu-item"] {
+  border-radius: 0;
+  min-height: 44px;
+  padding-inline: 16px;
+}
+[data-slot="dropdown-menu-item"] + [data-slot="dropdown-menu-item"] {
+  border-top: 1px solid var(--tern-hairline);
+}
+[data-slot="tooltip-content"] {
+  background: var(--tern-graphite);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+[data-slot="table-head"] {
+  height: 48px;
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: uppercase;
+  color: var(--tern-ink-muted);
+}
+[data-slot="table-row"]:hover {
+  background: var(--tern-mist);
+}
+
+[data-slot="tabs-list"] {
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--tern-hairline);
+  height: auto;
+}
+[data-slot="tabs-trigger"] {
+  border-radius: 0;
+  height: 48px;
+  padding-inline: 24px;
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: uppercase;
+  box-shadow: none !important;
+}
+[data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--tern-graphite);
+  color: #ffffff;
+}
+
+[data-slot="skeleton"] {
+  border-radius: 0;
+  background: var(--tern-stone);
+}
+
+[data-slot="avatar"],
+[data-slot="avatar-fallback"] {
+  border-radius: 0;
+}
+[data-slot="avatar-fallback"] {
+  background: var(--tern-ink);
+  color: var(--tern-canvas);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* The part of a dashboard page below its top bar: the only thing that
+   scrolls, so the sidebar and the bar stay in view. */
+.page-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
