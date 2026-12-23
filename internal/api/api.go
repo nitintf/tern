@@ -89,7 +89,7 @@ func (h *Handler) Mount(r chi.Router) {
 	}
 	if h.Idempotency != nil {
 		// After the rate limit, so replays count against it too.
-		create = append(create, idempotency.Middleware(h.Idempotency, h.Now))
+		create = append(create, idempotency.Middleware(h.Idempotency, h.Now, nil))
 	}
 
 	r.Route("/links", func(r chi.Router) {

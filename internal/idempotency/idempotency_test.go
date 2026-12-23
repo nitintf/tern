@@ -76,15 +76,32 @@ func newHarness() *harness {
 		w.WriteHeader(h.status)
 		_, _ = w.Write([]byte(`{"call":` + string(rune('0'+n)) + `}`))
 	})
-	h.handler = Middleware(h.store, func() time.Time { return h.now })(inner)
+	h.handler = Middleware(h.store, func() time.Time { return h.now }, func(r *http.Request) string {
+		if u := r.Header.Get(testUserHeader); u != "" {
+			return u
+		}
+		return "u1"
+	})(inner)
 	return h
 }
 
+// testUserHeader sets the scope of a test request. Without it the
+// scope is "u1".
+const testUserHeader = "X-Test-User"
+
 func (h *harness) post(t *testing.T, key, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return h.postAs(t, "", key, body)
+}
+
+func (h *harness) postAs(t *testing.T, user, key, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/links", strings.NewReader(body))
 	if key != "" {
 		req.Header.Set(Header, key)
+	}
+	if user != "" {
+		req.Header.Set(testUserHeader, user)
 	}
 	rr := httptest.NewRecorder()
 	h.handler.ServeHTTP(rr, req)
@@ -129,7 +146,7 @@ func TestSameKeyDifferentBodyIsRefused(t *testing.T) {
 func TestInProgressKeyAnswers409(t *testing.T) {
 	h := newHarness()
 	// A claimed key with no response yet: the first request is running.
-	h.store.keys["k1"] = store.IdempotencyRecord{Key: "k1", RequestHash: mustHash(t, `{}`), CreatedAt: h.now}
+	h.store.keys["u1:k1"] = store.IdempotencyRecord{Key: "u1:k1", RequestHash: mustHash(t, `{}`), CreatedAt: h.now}
 	rr := h.post(t, "k1", `{}`)
 	if rr.Code != http.StatusConflict || rr.Header().Get("Retry-After") == "" {
 		t.Errorf("status = %d, headers %v, want 409 with Retry-After", rr.Code, rr.Header())
@@ -138,7 +155,7 @@ func TestInProgressKeyAnswers409(t *testing.T) {
 
 func TestAbandonedKeyIsTakenOver(t *testing.T) {
 	h := newHarness()
-	h.store.keys["k1"] = store.IdempotencyRecord{Key: "k1", RequestHash: mustHash(t, `{}`), CreatedAt: h.now.Add(-2 * abandonAfter)}
+	h.store.keys["u1:k1"] = store.IdempotencyRecord{Key: "u1:k1", RequestHash: mustHash(t, `{}`), CreatedAt: h.now.Add(-2 * abandonAfter)}
 	if rr := h.post(t, "k1", `{}`); rr.Code != http.StatusCreated || h.calls.Load() != 1 {
 		t.Errorf("status = %d, calls %d, want the request to run", rr.Code, h.calls.Load())
 	}
@@ -200,4 +217,15 @@ func mustHash(t *testing.T, body string) []byte {
 		t.Fatal(err)
 	}
 	return hash
+}
+
+func TestKeysAreScopedPerUser(t *testing.T) {
+	h := newHarness()
+	h.postAs(t, "u1", "k1", `{"url":"https://example.com/private"}`)
+	// User 2 picks the same key: their request runs, and they never see
+	// user 1's stored response.
+	rr := h.postAs(t, "u2", "k1", `{"url":"https://example.com/other"}`)
+	if rr.Header().Get(ReplayedHeader) != "" || h.calls.Load() != 2 {
+		t.Errorf("second user's request was replayed (calls = %d), want it to run", h.calls.Load())
+	}
 }

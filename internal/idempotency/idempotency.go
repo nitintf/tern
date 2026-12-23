@@ -58,7 +58,12 @@ type Store interface {
 
 // Middleware applies idempotency keys to the routes it wraps. now is the
 // clock; nil means time.Now.
-func Middleware(st Store, now func() time.Time) func(http.Handler) http.Handler {
+//
+// scope returns who the request is from, such as the user ID. Keys are
+// stored per scope, so two users who pick the same key never see each
+// other's responses. Nil means one shared scope, which is only safe when
+// there is a single caller.
+func Middleware(st Store, now func() time.Time, scope func(*http.Request) string) func(http.Handler) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
@@ -79,6 +84,9 @@ func Middleware(st Store, now func() time.Time) func(http.Handler) http.Handler 
 				return
 			}
 			httplog.SetAttrs(r.Context(), httplogAttr(key))
+			if scope != nil {
+				key = scope(r) + ":" + key
+			}
 
 			claimed, err := claim(r.Context(), st, key, hash, now)
 			if err != nil {
