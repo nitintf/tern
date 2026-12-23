@@ -17,18 +17,18 @@ WHERE seqrelid = 'link_code_seq'::regclass;
 -- Saves a link and its link.created event. The payload is built by the
 -- caller from the same values. If the insert fails, so does the event.
 WITH created AS (
-    INSERT INTO links (id, code, custom, url, created_at, expires_at)
-    VALUES (@id, @code, @custom, @url, @created_at, sqlc.narg(expires_at))
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+    INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id)
+    VALUES (@id, @code, @custom, @url, @created_at, sqlc.narg(expires_at), sqlc.narg(owner_id))
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT @aggregate_type::text, created.code, @event_type::text, @payload::bytea
     FROM created
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at FROM created;
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM created;
 
 -- name: GetLinkByCode :one
-SELECT id, code, custom, url, created_at, expires_at, disabled_at
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
 FROM links
 WHERE code = @code;
 
@@ -40,10 +40,10 @@ WITH disabled AS (
     UPDATE links
     SET disabled_at = @disabled_at::timestamptz
     WHERE code = @code AND disabled_at IS NULL
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT @aggregate_type::text, disabled.code, @event_type::text, @payload::bytea
     FROM disabled
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at FROM disabled;
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM disabled;

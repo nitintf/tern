@@ -25,15 +25,15 @@ func (q *Queries) CodeBlockSize(ctx context.Context) (int64, error) {
 
 const createLink = `-- name: CreateLink :one
 WITH created AS (
-    INSERT INTO links (id, code, custom, url, created_at, expires_at)
-    VALUES ($1, $2, $3, $4, $5, $6)
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+    INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
-    SELECT $7::text, created.code, $8::text, $9::bytea
+    SELECT $8::text, created.code, $9::text, $10::bytea
     FROM created
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at FROM created
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM created
 `
 
 type CreateLinkParams struct {
@@ -43,6 +43,7 @@ type CreateLinkParams struct {
 	URL           string
 	CreatedAt     time.Time
 	ExpiresAt     *time.Time
+	OwnerID       *int64
 	AggregateType string
 	EventType     string
 	Payload       []byte
@@ -56,6 +57,7 @@ type CreateLinkRow struct {
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	DisabledAt *time.Time
+	OwnerID    *int64
 }
 
 // Saves a link and its link.created event. The payload is built by the
@@ -68,6 +70,7 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (CreateL
 		arg.URL,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.OwnerID,
 		arg.AggregateType,
 		arg.EventType,
 		arg.Payload,
@@ -81,6 +84,7 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (CreateL
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.DisabledAt,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -90,13 +94,13 @@ WITH disabled AS (
     UPDATE links
     SET disabled_at = $1::timestamptz
     WHERE code = $2 AND disabled_at IS NULL
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT $3::text, disabled.code, $4::text, $5::bytea
     FROM disabled
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at FROM disabled
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM disabled
 `
 
 type DisableLinkParams struct {
@@ -115,6 +119,7 @@ type DisableLinkRow struct {
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	DisabledAt *time.Time
+	OwnerID    *int64
 }
 
 // Disables a link and saves its link.disabled event. Only a link that is
@@ -137,12 +142,13 @@ func (q *Queries) DisableLink(ctx context.Context, arg DisableLinkParams) (Disab
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.DisabledAt,
+		&i.OwnerID,
 	)
 	return i, err
 }
 
 const getLinkByCode = `-- name: GetLinkByCode :one
-SELECT id, code, custom, url, created_at, expires_at, disabled_at
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
 FROM links
 WHERE code = $1
 `
@@ -158,6 +164,7 @@ func (q *Queries) GetLinkByCode(ctx context.Context, code string) (Link, error) 
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.DisabledAt,
+		&i.OwnerID,
 	)
 	return i, err
 }

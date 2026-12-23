@@ -69,6 +69,7 @@ func (s *Store) CreateLink(ctx context.Context, l link.Link) (link.Link, error) 
 		URL:           l.URL,
 		CreatedAt:     l.CreatedAt,
 		ExpiresAt:     l.ExpiresAt,
+		OwnerID:       ownerToDB(l.OwnerID),
 		AggregateType: events.AggregateLink,
 		EventType:     events.TypeLinkCreated,
 		Payload:       payload,
@@ -88,18 +89,23 @@ func (s *Store) GetLinkByCode(ctx context.Context, code string) (link.Link, erro
 	return getLink(ctx, db.New(s.replica), code)
 }
 
-// DisableLink turns a link off and saves its link.disabled event. Disabling
+// DisableLink turns off the link with code if ownerID owns it, and saves
+// its link.disabled event. A link owned by someone else is reported as
+// store.ErrNotFound, so callers cannot learn which codes exist. Disabling
 // a link that is already off changes nothing, keeps its original
 // DisabledAt and publishes no second event.
 //
 // It takes two round trips: one read, because the event carries the whole
 // link and must be built before the write, then one statement that
 // updates the link and writes the event together.
-func (s *Store) DisableLink(ctx context.Context, code string, now time.Time) (link.Link, error) {
+func (s *Store) DisableLink(ctx context.Context, code string, ownerID int64, now time.Time) (link.Link, error) {
 	q := db.New(s.primary)
 	l, err := getLink(ctx, q, code)
 	if err != nil {
 		return link.Link{}, err
+	}
+	if l.OwnerID != ownerID {
+		return link.Link{}, store.ErrNotFound
 	}
 	if l.DisabledAt != nil {
 		return l, nil // already off: nothing to write
@@ -167,7 +173,23 @@ func toLink(r db.Link) link.Link {
 		CreatedAt:  r.CreatedAt.UTC(),
 		ExpiresAt:  utcPtr(r.ExpiresAt),
 		DisabledAt: utcPtr(r.DisabledAt),
+		OwnerID:    ownerFromDB(r.OwnerID),
 	}
+}
+
+// ownerToDB stores "no owner" (0) as NULL.
+func ownerToDB(id int64) *int64 {
+	if id == 0 {
+		return nil
+	}
+	return &id
+}
+
+func ownerFromDB(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
 }
 
 func utcPtr(t *time.Time) *time.Time {

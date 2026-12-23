@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/httplog/v3"
 
+	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/idempotency"
 	"github.com/nitintf/tern/internal/link"
@@ -25,7 +27,9 @@ import (
 type Store interface {
 	CreateLink(ctx context.Context, l link.Link) (link.Link, error)
 	GetLinkByCode(ctx context.Context, code string) (link.Link, error)
-	DisableLink(ctx context.Context, code string, now time.Time) (link.Link, error)
+	// DisableLink turns the link off if ownerID owns it, and returns
+	// store.ErrNotFound if not.
+	DisableLink(ctx context.Context, code string, ownerID int64, now time.Time) (link.Link, error)
 	Ping(ctx context.Context) error
 }
 
@@ -46,6 +50,11 @@ type Deps struct {
 	Codes     Encoder
 	PublicURL *url.URL // where short links are served
 	Log       *slog.Logger
+
+	// Sessions loads the logged-in user for /links routes, which every
+	// handler reads with auth.UserFrom. main passes the auth Service's
+	// Middleware; tests pass one that sets a user directly.
+	Sessions func(http.Handler) http.Handler
 
 	// Idempotency stores Idempotency-Key responses for POST /links. Nil
 	// turns idempotency keys off.
@@ -89,15 +98,27 @@ func (h *Handler) Mount(r chi.Router) {
 	}
 	if h.Idempotency != nil {
 		// After the rate limit, so replays count against it too.
-		create = append(create, idempotency.Middleware(h.Idempotency, h.Now, nil))
+		create = append(create, idempotency.Middleware(h.Idempotency, h.Now, userScope))
 	}
 
 	r.Route("/links", func(r chi.Router) {
-		// Authentication goes here later, for these routes only.
+		// Every links route needs a logged-in user.
+		if h.Sessions != nil {
+			r.Use(h.Sessions)
+		}
+		r.Use(auth.RequireUser)
+
 		r.With(create...).Post("/", h.createLink)
 		r.Get("/{code}", h.getLink)
 		r.Delete("/{code}", h.disableLink)
 	})
+}
+
+// userScope keeps each user's idempotency keys apart. RequireUser runs
+// first, so there is always a user.
+func userScope(r *http.Request) string {
+	u, _ := auth.UserFrom(r.Context())
+	return "u" + strconv.FormatInt(u.ID, 10)
 }
 
 // Drain makes /readyz fail from now on, so load balancers stop sending

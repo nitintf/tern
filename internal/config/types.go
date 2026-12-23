@@ -125,6 +125,56 @@ func (Secret) String() string { return "[redacted]" }
 // LogValue keeps the value out of slog output.
 func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 
+// Auth configures accounts, sessions and OAuth login.
+type Auth struct {
+	// SessionLifetime is the longest a session lasts; IdleTimeout ends one
+	// that is unused for that long.
+	SessionLifetime time.Duration `env:"SESSION_LIFETIME" envDefault:"720h"`
+	IdleTimeout     time.Duration `env:"IDLE_TIMEOUT" envDefault:"168h"`
+	// CookieSecure sends the session cookie over HTTPS only. It must be
+	// true outside local.
+	CookieSecure bool `env:"COOKIE_SECURE" envDefault:"true"`
+
+	// BaseURL is the API's public address. OAuth providers redirect back
+	// to BaseURL/auth/{provider}/callback.
+	BaseURL string `env:"BASE_URL"`
+	// SuccessURL is where the browser goes after an OAuth login.
+	SuccessURL string `env:"SUCCESS_URL" envDefault:"/auth/me"`
+	// TrustedOrigins are web app origins allowed to call the API with the
+	// session cookie, such as https://app.tern.example.
+	TrustedOrigins []string `env:"TRUSTED_ORIGINS"`
+
+	// OAuth apps. A provider with an empty client ID is turned off.
+	GoogleClientID     string `env:"GOOGLE_CLIENT_ID"`
+	GoogleClientSecret Secret `env:"GOOGLE_CLIENT_SECRET"`
+	GitHubClientID     string `env:"GITHUB_CLIENT_ID"`
+	GitHubClientSecret Secret `env:"GITHUB_CLIENT_SECRET"`
+}
+
+func (a Auth) validate(env string) error {
+	var errs []error
+	if a.SessionLifetime <= 0 || a.IdleTimeout <= 0 {
+		errs = append(errs, errors.New("TERN_AUTH_SESSION_LIFETIME and TERN_AUTH_IDLE_TIMEOUT must be positive"))
+	}
+	if !a.CookieSecure && env != "local" {
+		errs = append(errs, errors.New("TERN_AUTH_COOKIE_SECURE must be true outside local"))
+	}
+	oauth := a.GoogleClientID != "" || a.GitHubClientID != ""
+	if oauth {
+		errs = append(errs, validateURL("TERN_AUTH_BASE_URL", a.BaseURL, "http", "https"))
+	}
+	if a.GoogleClientID != "" && a.GoogleClientSecret == "" {
+		errs = append(errs, errors.New("TERN_AUTH_GOOGLE_CLIENT_SECRET is required with TERN_AUTH_GOOGLE_CLIENT_ID"))
+	}
+	if a.GitHubClientID != "" && a.GitHubClientSecret == "" {
+		errs = append(errs, errors.New("TERN_AUTH_GITHUB_CLIENT_SECRET is required with TERN_AUTH_GITHUB_CLIENT_ID"))
+	}
+	for _, o := range a.TrustedOrigins {
+		errs = append(errs, validateURL("TERN_AUTH_TRUSTED_ORIGINS", o, "http", "https"))
+	}
+	return errors.Join(errs...)
+}
+
 func validateURL(name, raw string, schemes ...string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {

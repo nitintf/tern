@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/link"
 	"github.com/nitintf/tern/internal/logging"
@@ -62,11 +64,11 @@ func (f *fakeStore) GetLinkByCode(_ context.Context, code string) (link.Link, er
 	return l, nil
 }
 
-func (f *fakeStore) DisableLink(_ context.Context, code string, now time.Time) (link.Link, error) {
+func (f *fakeStore) DisableLink(_ context.Context, code string, ownerID int64, now time.Time) (link.Link, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l, ok := f.links[code]
-	if !ok {
+	if !ok || l.OwnerID != ownerID {
 		return link.Link{}, store.ErrNotFound
 	}
 	l.Disable(now)
@@ -111,6 +113,7 @@ func newTestServer(t *testing.T) *testServer {
 		Codes:     shortcode.New([4]uint32{0x5bd1e995, 0x1b873593, 0xcc9e2d51, 0x85ebca6b}),
 		PublicURL: public,
 		Log:       logger,
+		Sessions:  fakeSessions,
 		Now:       func() time.Time { return testNow },
 	})
 	r := httpx.NewRouter(logger, httpx.RouterOptions{JSONLogs: true, Timeout: time.Second, MaxInFlight: 10})
@@ -118,7 +121,29 @@ func newTestServer(t *testing.T) *testServer {
 	return &testServer{handler: r, store: st, ids: ids, logs: logs}
 }
 
+// testUserHeader names the user a test request is from. fakeSessions
+// reads it in place of a session cookie.
+const testUserHeader = "X-Test-User"
+
+// fakeSessions logs the request in as the user in testUserHeader.
+func fakeSessions(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.Header.Get(testUserHeader), 10, 64)
+		if err == nil && id > 0 {
+			r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: id}))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// do sends a request as user 1.
 func (s *testServer) do(t *testing.T, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return s.doAs(t, 1, method, path, body)
+}
+
+// doAs sends a request as user userID; 0 sends it logged out.
+func (s *testServer) doAs(t *testing.T, userID int64, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	var r io.Reader
 	if body != "" {
@@ -127,6 +152,9 @@ func (s *testServer) do(t *testing.T, method, path, body string) *httptest.Respo
 	req := httptest.NewRequestWithContext(t.Context(), method, path, r)
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if userID > 0 {
+		req.Header.Set(testUserHeader, strconv.FormatInt(userID, 10))
 	}
 	rr := httptest.NewRecorder()
 	s.handler.ServeHTTP(rr, req)
@@ -258,6 +286,7 @@ func TestCreateLinkNeedsJSONContentType(t *testing.T) {
 	s := newTestServer(t)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/links", strings.NewReader(`{"url":"https://example.com"}`))
 	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set(testUserHeader, "1")
 	rr := httptest.NewRecorder()
 	s.handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusUnsupportedMediaType {
@@ -317,7 +346,7 @@ func TestDrainFailsReadiness(t *testing.T) {
 func TestCreateRateLimit(t *testing.T) {
 	public, _ := url.Parse("https://tern.example")
 	h := New(Deps{
-		Store: newFakeStore(), IDs: &counterIDs{}, PublicURL: public, CreateRateLimit: 1,
+		Store: newFakeStore(), IDs: &counterIDs{}, PublicURL: public, CreateRateLimit: 1, Sessions: fakeSessions,
 		Codes: shortcode.New([4]uint32{1, 2, 3, 4}), Log: logging.New(io.Discard, true, slog.LevelInfo),
 	})
 	r := httpx.NewRouter(logging.New(io.Discard, true, slog.LevelInfo), httpx.RouterOptions{Timeout: time.Second, MaxInFlight: 10})
@@ -346,5 +375,44 @@ func TestHealthAndReady(t *testing.T) {
 	s.store.failing = errors.New("database down")
 	if rr := s.do(t, http.MethodGet, "/readyz", ""); rr.Code != http.StatusServiceUnavailable {
 		t.Errorf("readyz with the database down = %d, want 503", rr.Code)
+	}
+}
+
+func TestLinksNeedLogin(t *testing.T) {
+	s := newTestServer(t)
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, "/links", `{"url":"https://example.com"}`},
+		{http.MethodGet, "/links/abc", ""},
+		{http.MethodDelete, "/links/abc", ""},
+	} {
+		rr := s.doAs(t, 0, tc.method, tc.path, tc.body)
+		if rr.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s logged out: status = %d, want 401", tc.method, tc.path, rr.Code)
+		}
+	}
+}
+
+func TestOtherUsersLinkIsHidden(t *testing.T) {
+	s := newTestServer(t)
+	rr := s.doAs(t, 1, http.MethodPost, "/links", `{"url":"https://example.com","alias":"mine"}`)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("create: status = %d, body %s", rr.Code, rr.Body)
+	}
+	if got := s.store.links["mine"].OwnerID; got != 1 {
+		t.Errorf("OwnerID = %d, want 1", got)
+	}
+
+	// User 2 sees 404, the same as for a code that does not exist.
+	if rr := s.doAs(t, 2, http.MethodGet, "/links/mine", ""); rr.Code != http.StatusNotFound {
+		t.Errorf("GET as another user: status = %d, want 404", rr.Code)
+	}
+	if rr := s.doAs(t, 2, http.MethodDelete, "/links/mine", ""); rr.Code != http.StatusNotFound {
+		t.Errorf("DELETE as another user: status = %d, want 404", rr.Code)
+	}
+	if s.store.links["mine"].DisabledAt != nil {
+		t.Error("another user disabled the link")
+	}
+	if rr := s.doAs(t, 1, http.MethodGet, "/links/mine", ""); rr.Code != http.StatusOK {
+		t.Errorf("GET as the owner: status = %d, want 200", rr.Code)
 	}
 }

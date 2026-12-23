@@ -16,7 +16,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexedwards/scs/pgxstore"
+
 	"github.com/nitintf/tern/internal/api"
+	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/config"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/logging"
@@ -33,6 +36,8 @@ const (
 	rateLimit = 600
 	// createRateLimit is links created per minute per client IP.
 	createRateLimit = 60
+	// loginRateLimit is login and signup attempts per minute per client IP.
+	loginRateLimit = 10
 )
 
 func main() {
@@ -81,12 +86,40 @@ func run() error {
 		return err
 	}
 
+	// Sessions live in the sessions table. pgxstore deletes expired rows
+	// every 5 minutes.
+	sessionStore := pgxstore.NewWithCleanupInterval(pool, 5*time.Minute)
+	defer sessionStore.StopCleanup()
+	authSvc, err := auth.New(auth.Config{
+		Store: st,
+		Sessions: auth.NewSessions(sessionStore, auth.SessionConfig{
+			Lifetime:    cfg.Auth.SessionLifetime,
+			IdleTimeout: cfg.Auth.IdleTimeout,
+			Secure:      cfg.Auth.CookieSecure,
+		}),
+		Log: log,
+		Providers: auth.NewProviders(auth.OAuthConfig{
+			CallbackBaseURL:    cfg.Auth.BaseURL,
+			GoogleClientID:     cfg.Auth.GoogleClientID,
+			GoogleClientSecret: string(cfg.Auth.GoogleClientSecret),
+			GitHubClientID:     cfg.Auth.GitHubClientID,
+			GitHubClientSecret: string(cfg.Auth.GitHubClientSecret),
+		}),
+		SuccessURL:     cfg.Auth.SuccessURL,
+		LoginRateLimit: loginRateLimit,
+		TrustedOrigins: cfg.Auth.TrustedOrigins,
+	})
+	if err != nil {
+		return err
+	}
+
 	h := api.New(api.Deps{
 		Store:           st,
 		IDs:             ids,
 		Codes:           shortcode.New(cfg.ShortcodeKeys),
 		PublicURL:       publicURL,
 		Log:             log,
+		Sessions:        authSvc.Middleware,
 		Idempotency:     st,
 		CreateRateLimit: createRateLimit,
 	})
@@ -98,6 +131,7 @@ func run() error {
 		MaxInFlight:    maxInFlight,
 	})
 	h.Mount(router)
+	authSvc.Mount(router)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTP.Addr,

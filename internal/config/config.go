@@ -69,6 +69,8 @@ type API struct {
 	// PublicURL is where short links are served, such as https://tern.example.
 	// Responses build short_url from it, and links to its host are refused.
 	PublicURL string `env:"TERN_PUBLIC_URL,required,notEmpty"`
+
+	Auth Auth `envPrefix:"TERN_AUTH_"`
 }
 
 // Validate reports every problem with the API config at once.
@@ -78,6 +80,7 @@ func (c API) Validate() error {
 		c.HTTP.validate("TERN_API_"),
 		c.Primary.validate("TERN_PG_PRIMARY_"),
 		validateURL("TERN_PUBLIC_URL", c.PublicURL, "http", "https"),
+		c.Auth.validate(c.Env),
 	)
 }
 

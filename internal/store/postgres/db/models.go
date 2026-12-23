@@ -29,6 +29,7 @@ type Link struct {
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	DisabledAt *time.Time
+	OwnerID    *int64
 }
 
 type Outbox struct {

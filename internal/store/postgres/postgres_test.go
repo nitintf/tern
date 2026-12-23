@@ -184,13 +184,21 @@ func TestGetLinkNotFound(t *testing.T) {
 func TestDisableLink(t *testing.T) {
 	s, pool := openStore(t)
 	ctx := context.Background()
+	owner := newUser(t, s)
 	l := newLink(t, s, pool)
+	l.OwnerID = owner.ID
 	if _, err := s.CreateLink(ctx, l); err != nil {
 		t.Fatal(err)
 	}
 
+	// Someone else cannot disable it, and learns nothing: not found.
+	other := newUser(t, s)
+	if _, err := s.DisableLink(ctx, l.Code, other.ID, time.Now()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("DisableLink by another user: error = %v, want ErrNotFound", err)
+	}
+
 	first := time.Now().UTC().Truncate(time.Microsecond)
-	got, err := s.DisableLink(ctx, l.Code, first)
+	got, err := s.DisableLink(ctx, l.Code, owner.ID, first)
 	if err != nil {
 		t.Fatalf("DisableLink: %v", err)
 	}
@@ -199,7 +207,7 @@ func TestDisableLink(t *testing.T) {
 	}
 
 	// Disabling again keeps the first time and publishes nothing new.
-	again, err := s.DisableLink(ctx, l.Code, first.Add(time.Hour))
+	again, err := s.DisableLink(ctx, l.Code, owner.ID, first.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +221,7 @@ func TestDisableLink(t *testing.T) {
 
 func TestDisableLinkNotFound(t *testing.T) {
 	s, _ := openStore(t)
-	if _, err := s.DisableLink(context.Background(), "no-such-code", time.Now()); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.DisableLink(context.Background(), "no-such-code", 1, time.Now()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
 	}
 }

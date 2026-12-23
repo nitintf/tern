@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/httplog/v3"
 
+	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/link"
 	"github.com/nitintf/tern/internal/store"
@@ -64,7 +65,8 @@ func (h *Handler) createLink(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_url", err.Error())
 		return
 	}
-	l := link.Link{URL: dest, CreatedAt: now}
+	owner, _ := auth.UserFrom(r.Context()) // RequireUser ran
+	l := link.Link{URL: dest, CreatedAt: now, OwnerID: owner.ID}
 	if req.Alias != "" {
 		alias, err := link.ParseAlias(req.Alias)
 		if err != nil {
@@ -134,6 +136,11 @@ func (h *Handler) getLink(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, "reading a link", err)
 		return
 	}
+	// Someone else's link answers 404, not 403, so codes cannot be probed.
+	if u, _ := auth.UserFrom(r.Context()); l.OwnerID != u.ID {
+		h.notFound(w)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, h.toResponse(l))
 }
 
@@ -145,7 +152,8 @@ func (h *Handler) disableLink(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w)
 		return
 	}
-	l, err := h.Store.DisableLink(r.Context(), code, h.Now())
+	u, _ := auth.UserFrom(r.Context())
+	l, err := h.Store.DisableLink(r.Context(), code, u.ID, h.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			h.notFound(w)
