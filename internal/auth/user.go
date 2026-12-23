@@ -14,17 +14,11 @@ const MaxEmailLength = 254
 type User struct {
 	ID    int64
 	Email string // lowercase, as NormalizeEmail returns it
-	// PasswordHash is the Argon2id hash, or "" for accounts that only log
-	// in through an OAuth provider. Never send it to clients.
-	PasswordHash string
 	// SessionVersion is stored in each session; sessions with an older
 	// version are no longer valid.
 	SessionVersion int32
 	CreatedAt      time.Time
 }
-
-// HasPassword reports whether the account can log in with a password.
-func (u User) HasPassword() bool { return u.PasswordHash != "" }
 
 // NormalizeEmail checks that raw is a plain email address and returns it
 // trimmed and lowercased, the form stored in the database. Lowercasing

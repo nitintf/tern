@@ -11,7 +11,7 @@ sql:
         package: db
         out: internal/store/postgres/db
         sql_package: pgx/v5
-        initialisms: [id, url]
+        initialisms: [id, url, ip]
         overrides:
           # Plain time.Time, and *time.Time for nullable columns, instead
           # of pgtype.Timestamptz, so the mapping to link.Link is direct.

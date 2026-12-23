@@ -102,6 +102,19 @@ func run() error {
 			}
 			return err
 		}},
+		{"session-purge", time.Hour, func(ctx context.Context) error {
+			n, err := st.DeleteExpiredSessions(ctx, time.Now())
+			if err != nil {
+				return err
+			}
+			// Sign-in emails stay a day past expiry: the per-address
+			// limit counts the last hour's.
+			m, err := st.DeleteExpiredLoginTokens(ctx, time.Now().Add(-24*time.Hour))
+			if err == nil {
+				log.InfoContext(ctx, "expired sessions deleted", "job", "session-purge", "sessions", n, "login_tokens", m)
+			}
+			return err
+		}},
 	}
 	for _, j := range jobs {
 		_, err := sched.NewJob(

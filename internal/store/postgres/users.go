@@ -15,18 +15,18 @@ import (
 // Users always use the primary: a user who just signed up must be able
 // to log in at once.
 
-// CreateUser creates an account with a password. A used email returns
+// CreateUser creates an account. A used email returns
 // store.ErrEmailTaken.
-func (s *Store) CreateUser(ctx context.Context, email, passwordHash string) (auth.User, error) {
-	row, err := db.New(s.primary).CreateUser(ctx, db.CreateUserParams{Email: email, PasswordHash: &passwordHash})
+func (s *Store) CreateUser(ctx context.Context, email string) (auth.User, error) {
+	row, err := db.New(s.primary).CreateUser(ctx, email)
 	if err != nil {
 		return auth.User{}, userWriteErr("create user", err)
 	}
 	return toUser(row), nil
 }
 
-// CreateUserWithIdentity creates an account without a password and links
-// it to a login at an OAuth provider, in one statement.
+// CreateUserWithIdentity creates an account linked to a login at an
+// OAuth provider, in one statement.
 func (s *Store) CreateUserWithIdentity(ctx context.Context, email, provider, providerUserID string) (auth.User, error) {
 	row, err := db.New(s.primary).CreateUserWithIdentity(ctx, db.CreateUserWithIdentityParams{
 		Email: email, Provider: provider, ProviderUserID: providerUserID,
@@ -90,14 +90,10 @@ func userWriteErr(op string, err error) error {
 }
 
 func toUser(r db.User) auth.User {
-	u := auth.User{
+	return auth.User{
 		ID:             r.ID,
 		Email:          r.Email,
 		SessionVersion: r.SessionVersion,
 		CreatedAt:      r.CreatedAt.UTC(),
 	}
-	if r.PasswordHash != nil {
-		u.PasswordHash = *r.PasswordHash
-	}
-	return u
 }

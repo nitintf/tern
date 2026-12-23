@@ -35,7 +35,10 @@ func UserFrom(ctx context.Context) (User, bool) {
 // so unsafe requests (POST, DELETE, ...) from other origins are refused
 // with 403 before the session is loaded.
 func (s *Service) Middleware(next http.Handler) http.Handler {
-	return s.csrf.Handler(s.sessions.LoadAndSave(s.loadUser(next)))
+	withClientInfo := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.loadUser(next).ServeHTTP(w, r.WithContext(withClient(r)))
+	})
+	return s.csrf.Handler(s.sessions.LoadAndSave(withClientInfo))
 }
 
 func (s *Service) loadUser(next http.Handler) http.Handler {
@@ -46,10 +49,19 @@ func (s *Service) loadUser(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r) // anonymous
 			return
 		}
-		u, err := s.store.GetUserByID(ctx, id)
+		sid := s.currentSessionID(ctx)
+		if sid == "" {
+			// Started before sessions were recorded; sign in again.
+			_ = s.sessions.Destroy(ctx)
+			next.ServeHTTP(w, r)
+			return
+		}
+		u, err := s.store.GetSessionUser(ctx, sid, id)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			_ = s.sessions.Destroy(ctx) // the account was deleted
+			// Signed out from another device, expired, or the account
+			// was deleted.
+			_ = s.sessions.Destroy(ctx)
 			next.ServeHTTP(w, r)
 			return
 		case err != nil:

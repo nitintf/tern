@@ -21,6 +21,7 @@ import (
 	"github.com/nitintf/tern/internal/api"
 	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/config"
+	"github.com/nitintf/tern/internal/email"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/logging"
 	"github.com/nitintf/tern/internal/shortcode"
@@ -90,8 +91,17 @@ func run() error {
 	// every 5 minutes.
 	sessionStore := pgxstore.NewWithCleanupInterval(pool, 5*time.Minute)
 	defer sessionStore.StopCleanup()
+	mailer, err := email.New(email.Config{
+		Driver:       cfg.Email.Driver,
+		From:         cfg.Email.From,
+		ResendAPIKey: string(cfg.Email.ResendAPIKey),
+	}, log.With("component", "email"))
+	if err != nil {
+		return err
+	}
 	authSvc, err := auth.New(auth.Config{
-		Store: st,
+		Store:  st,
+		Mailer: mailer,
 		Sessions: auth.NewSessions(sessionStore, auth.SessionConfig{
 			Lifetime:    cfg.Auth.SessionLifetime,
 			IdleTimeout: cfg.Auth.IdleTimeout,

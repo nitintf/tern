@@ -24,6 +24,14 @@ var (
 	// ErrEmailTaken means another account already uses the email.
 	ErrEmailTaken = errors.New("store: email already taken")
 
+	// ErrIdentityTaken means a login at an OAuth provider is already
+	// linked to another account.
+	ErrIdentityTaken = errors.New("store: identity linked to another account")
+
+	// ErrProviderLinked means the account already has a login at that
+	// provider; each account links at most one per provider.
+	ErrProviderLinked = errors.New("store: account already linked to this provider")
+
 	// ErrCodeSpaceExhausted means the sequence has handed out every number
 	// internal/shortcode can encode.
 	ErrCodeSpaceExhausted = errors.New("store: code space exhausted")

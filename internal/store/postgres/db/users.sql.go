@@ -25,24 +25,34 @@ func (q *Queries) BumpSessionVersion(ctx context.Context, id int64) (int32, erro
 	return session_version, err
 }
 
-const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, password_hash)
-VALUES ($1, $2)
-RETURNING id, email, password_hash, session_version, created_at
+const createIdentity = `-- name: CreateIdentity :exec
+INSERT INTO user_identities (provider, provider_user_id, user_id)
+VALUES ($1, $2, $3)
 `
 
-type CreateUserParams struct {
-	Email        string
-	PasswordHash *string
+type CreateIdentityParams struct {
+	Provider       string
+	ProviderUserID string
+	UserID         int64
 }
 
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.PasswordHash)
+func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) error {
+	_, err := q.db.Exec(ctx, createIdentity, arg.Provider, arg.ProviderUserID, arg.UserID)
+	return err
+}
+
+const createUser = `-- name: CreateUser :one
+INSERT INTO users (email)
+VALUES ($1)
+RETURNING id, email, session_version, created_at
+`
+
+func (q *Queries) CreateUser(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRow(ctx, createUser, email)
 	var i User
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.SessionVersion,
 		&i.CreatedAt,
 	)
@@ -53,12 +63,12 @@ const createUserWithIdentity = `-- name: CreateUserWithIdentity :one
 WITH created AS (
     INSERT INTO users (email)
     VALUES ($1)
-    RETURNING id, email, password_hash, session_version, created_at
+    RETURNING id, email, session_version, created_at
 ), identity AS (
     INSERT INTO user_identities (provider, provider_user_id, user_id)
     SELECT $2::text, $3::text, created.id FROM created
 )
-SELECT id, email, password_hash, session_version, created_at FROM created
+SELECT id, email, session_version, created_at FROM created
 `
 
 type CreateUserWithIdentityParams struct {
@@ -70,7 +80,6 @@ type CreateUserWithIdentityParams struct {
 type CreateUserWithIdentityRow struct {
 	ID             int64
 	Email          string
-	PasswordHash   *string
 	SessionVersion int32
 	CreatedAt      time.Time
 }
@@ -82,15 +91,32 @@ func (q *Queries) CreateUserWithIdentity(ctx context.Context, arg CreateUserWith
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.SessionVersion,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
+const deleteIdentity = `-- name: DeleteIdentity :execrows
+DELETE FROM user_identities
+WHERE user_id = $1 AND provider = $2
+`
+
+type DeleteIdentityParams struct {
+	UserID   int64
+	Provider string
+}
+
+func (q *Queries) DeleteIdentity(ctx context.Context, arg DeleteIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdentity, arg.UserID, arg.Provider)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, session_version, created_at
+SELECT id, email, session_version, created_at
 FROM users
 WHERE email = $1
 `
@@ -101,7 +127,6 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.SessionVersion,
 		&i.CreatedAt,
 	)
@@ -109,7 +134,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, session_version, created_at
+SELECT id, email, session_version, created_at
 FROM users
 WHERE id = $1
 `
@@ -120,7 +145,6 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.SessionVersion,
 		&i.CreatedAt,
 	)
@@ -128,7 +152,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 }
 
 const getUserByIdentity = `-- name: GetUserByIdentity :one
-SELECT u.id, u.email, u.password_hash, u.session_version, u.created_at
+SELECT u.id, u.email, u.session_version, u.created_at
 FROM user_identities AS i
 JOIN users AS u ON u.id = i.user_id
 WHERE i.provider = $1 AND i.provider_user_id = $2
@@ -145,9 +169,40 @@ func (q *Queries) GetUserByIdentity(ctx context.Context, arg GetUserByIdentityPa
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.SessionVersion,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listIdentities = `-- name: ListIdentities :many
+SELECT provider, provider_user_id, user_id, created_at
+FROM user_identities
+WHERE user_id = $1
+ORDER BY provider
+`
+
+func (q *Queries) ListIdentities(ctx context.Context, userID int64) ([]UserIdentity, error) {
+	rows, err := q.db.Query(ctx, listIdentities, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserIdentity
+	for rows.Next() {
+		var i UserIdentity
+		if err := rows.Scan(
+			&i.Provider,
+			&i.ProviderUserID,
+			&i.UserID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

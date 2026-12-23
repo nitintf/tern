@@ -19,7 +19,7 @@ import (
 // newUser creates a user with a unique email.
 func newUser(t *testing.T, s *Store) auth.User {
 	t.Helper()
-	u, err := s.CreateUser(context.Background(), uniqueEmail(), "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA")
+	u, err := s.CreateUser(context.Background(), uniqueEmail())
 	if err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
@@ -32,11 +32,11 @@ func TestCreateAndGetUser(t *testing.T) {
 	s, _ := openStore(t)
 	ctx := context.Background()
 	email := uniqueEmail()
-	created, err := s.CreateUser(ctx, email, "hash")
+	created, err := s.CreateUser(ctx, email)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := auth.User{ID: created.ID, Email: email, PasswordHash: "hash", SessionVersion: 1}
+	want := auth.User{ID: created.ID, Email: email, SessionVersion: 1}
 	if diff := cmp.Diff(want, created, cmpopts.IgnoreFields(auth.User{}, "CreatedAt")); diff != "" {
 		t.Errorf("created user mismatch (-want +got):\n%s", diff)
 	}
@@ -61,7 +61,7 @@ func TestCreateUserEmailTaken(t *testing.T) {
 	s, _ := openStore(t)
 	ctx := context.Background()
 	u := newUser(t, s)
-	if _, err := s.CreateUser(ctx, u.Email, "hash"); !errors.Is(err, store.ErrEmailTaken) {
+	if _, err := s.CreateUser(ctx, u.Email); !errors.Is(err, store.ErrEmailTaken) {
 		t.Errorf("CreateUser with a used email: error = %v, want ErrEmailTaken", err)
 	}
 	if _, err := s.CreateUserWithIdentity(ctx, u.Email, "github", rand.Text()); !errors.Is(err, store.ErrEmailTaken) {
@@ -76,9 +76,6 @@ func TestUserWithIdentity(t *testing.T) {
 	created, err := s.CreateUserWithIdentity(ctx, uniqueEmail(), "github", providerID)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if created.HasPassword() {
-		t.Error("an OAuth-only user has a password")
 	}
 	got, err := s.GetUserByIdentity(ctx, "github", providerID)
 	if err != nil {

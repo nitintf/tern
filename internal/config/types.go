@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -124,6 +125,38 @@ func (Secret) String() string { return "[redacted]" }
 
 // LogValue keeps the value out of slog output.
 func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
+// Email configures sending email (internal/email). Prefixed TERN_EMAIL_.
+type Email struct {
+	// Driver is "log", which writes each email to the log instead of
+	// sending it, or "resend".
+	Driver string `env:"DRIVER" envDefault:"log"`
+	// From is the sender, such as "Tern <hello@tern.li>". With Resend its
+	// domain must be verified there.
+	From         string `env:"FROM"`
+	ResendAPIKey Secret `env:"RESEND_API_KEY"`
+}
+
+func (e Email) validate(env string) error {
+	switch e.Driver {
+	case "log":
+		if env == "production" {
+			return errors.New("TERN_EMAIL_DRIVER=log sends nothing; production needs resend")
+		}
+	case "resend":
+		var errs []error
+		if e.ResendAPIKey == "" {
+			errs = append(errs, errors.New("TERN_EMAIL_RESEND_API_KEY is required with TERN_EMAIL_DRIVER=resend"))
+		}
+		if _, err := mail.ParseAddress(e.From); err != nil {
+			errs = append(errs, fmt.Errorf("TERN_EMAIL_FROM must be an address such as \"Tern <hello@tern.li>\": %w", err))
+		}
+		return errors.Join(errs...)
+	default:
+		return fmt.Errorf("TERN_EMAIL_DRIVER must be log or resend, not %q", e.Driver)
+	}
+	return nil
+}
 
 // Auth configures accounts, sessions and OAuth login.
 type Auth struct {

@@ -32,6 +32,17 @@ type Link struct {
 	OwnerID    *int64
 }
 
+type LoginToken struct {
+	ID        int64
+	Email     string
+	TokenHash []byte
+	CodeHash  []byte
+	Attempts  int32
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
 type Outbox struct {
 	ID            pgtype.UUID
 	Aggregatetype string
@@ -50,7 +61,6 @@ type Session struct {
 type User struct {
 	ID             int64
 	Email          string
-	PasswordHash   *string
 	SessionVersion int32
 	CreatedAt      time.Time
 }
@@ -60,4 +70,14 @@ type UserIdentity struct {
 	ProviderUserID string
 	UserID         int64
 	CreatedAt      time.Time
+}
+
+type UserSession struct {
+	ID         string
+	UserID     int64
+	UserAgent  string
+	IP         string
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
 }
