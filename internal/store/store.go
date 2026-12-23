@@ -21,6 +21,9 @@ var (
 	// ErrCodeTaken means another link already uses the code.
 	ErrCodeTaken = errors.New("store: code already taken")
 
+	// ErrEmailTaken means another account already uses the email.
+	ErrEmailTaken = errors.New("store: email already taken")
+
 	// ErrCodeSpaceExhausted means the sequence has handed out every number
 	// internal/shortcode can encode.
 	ErrCodeSpaceExhausted = errors.New("store: code space exhausted")
