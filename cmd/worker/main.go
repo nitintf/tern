@@ -14,9 +14,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
+
+	"github.com/go-co-op/gocron/v2"
+	"github.com/google/uuid"
 
 	"github.com/nitintf/tern/internal/config"
 	"github.com/nitintf/tern/internal/httpx"
@@ -30,23 +32,6 @@ func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "tern-worker:", err)
 		os.Exit(1)
-	}
-}
-
-// every runs fn now and then every interval until ctx is cancelled. A
-// failed run is logged and retried at the next tick.
-func every(ctx context.Context, log *slog.Logger, job string, interval time.Duration, fn func(context.Context) error) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		if err := fn(ctx); err != nil && ctx.Err() == nil {
-			log.ErrorContext(ctx, "job failed", "job", job, "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
 	}
 }
 
@@ -89,39 +74,70 @@ func run() error {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 
-	// Background jobs. Each runs once at start, then on its interval, and
-	// stops when ctx is cancelled.
-	var jobs sync.WaitGroup
+	// Background jobs, run by gocron. Each runs once at start, then on its
+	// interval. Jobs get a context that gocron cancels on shutdown.
+	sched, err := gocron.NewScheduler(
+		gocron.WithLogger(log.With("component", "scheduler")),
+		gocron.WithStopTimeout(10*time.Second), // let a running job finish
+	)
+	if err != nil {
+		return err
+	}
 	cleaner := &outbox.Cleaner{
 		Store:     st,
 		Log:       log.With("job", "outbox-cleanup"),
 		Retention: cfg.OutboxRetention,
 		Slot:      cfg.DebeziumSlot,
 	}
-	jobs.Go(func() { every(ctx, log, "outbox-cleanup", cfg.OutboxCleanupInterval, cleaner.RunOnce) })
-	jobs.Go(func() {
-		every(ctx, log, "idempotency-purge", time.Hour, func(ctx context.Context) error {
+	jobs := []struct {
+		name  string
+		every time.Duration
+		run   func(context.Context) error
+	}{
+		{"outbox-cleanup", cfg.OutboxCleanupInterval, cleaner.RunOnce},
+		{"idempotency-purge", time.Hour, func(ctx context.Context) error {
 			n, err := idempotency.Purge(ctx, st, time.Now())
 			if err == nil {
 				log.InfoContext(ctx, "expired idempotency keys deleted", "job", "idempotency-purge", "deleted", n)
 			}
 			return err
-		})
-	})
+		}},
+	}
+	for _, j := range jobs {
+		_, err := sched.NewJob(
+			gocron.DurationJob(j.every),
+			gocron.NewTask(j.run),
+			gocron.WithName(j.name),
+			gocron.WithStartAt(gocron.WithStartImmediately()),
+			// A slow run is never overlapped by the next: the next tick is
+			// skipped instead.
+			gocron.WithSingletonMode(gocron.LimitModeReschedule),
+			gocron.WithEventListeners(gocron.AfterJobRunsWithError(
+				func(_ uuid.UUID, name string, err error) {
+					log.Error("job failed", "job", name, "err", err)
+				},
+			)),
+		)
+		if err != nil {
+			return fmt.Errorf("schedule %s: %w", j.name, err)
+		}
+	}
+	sched.Start()
 
 	log.Info("started", "health_addr", cfg.HealthAddr, "env", cfg.Env,
 		"outbox_retention", cfg.OutboxRetention, "outbox_cleanup_interval", cfg.OutboxCleanupInterval)
 
 	select {
 	case err := <-serveErr:
-		stop()
-		jobs.Wait()
+		_ = sched.Shutdown()
 		return fmt.Errorf("health server: %w", err)
 	case <-ctx.Done():
 	}
 
 	log.Info("shutting down")
-	jobs.Wait() // jobs see the cancelled ctx and finish their current step
+	if err := sched.Shutdown(); err != nil { // cancels job contexts, waits for running jobs
+		log.Warn("scheduler shutdown", "err", err)
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
