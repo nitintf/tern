@@ -1,0 +1,35 @@
+// Clicks, published by cmd/redirect to the Kafka topic tern.clicks, one
+// message per redirect served. The worker loads them into ClickHouse.
+//
+// Change it by the rules in link.proto.
+syntax = "proto3";
+
+package events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/nitintf/tern/internal/events/v1;eventsv1";
+
+// Click is one redirect served: a GET of an active link answered with a
+// 302. Publishing is best effort: under pressure the redirect service
+// drops clicks rather than slow a redirect down, so counts are close, not
+// exact.
+message Click {
+  // id is a UUIDv7, unique per click, so a consumer can spot one it has
+  // already seen.
+  string id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string code = 3;
+  uint64 link_id = 4;
+  // owner_id is the link's owner, 0 for links without one.
+  int64 owner_id = 5;
+  // referrer is the Referer header as sent, often empty.
+  string referrer = 6;
+  string user_agent = 7;
+  // country is an ISO 3166-1 alpha-2 code from the CDN, empty if unknown.
+  string country = 8;
+  // visitor is a keyed hash of the client's IP address and user agent
+  // that changes every day: it counts unique visitors per day without
+  // storing anyone's IP.
+  bytes visitor = 9;
+}
