@@ -81,16 +81,37 @@ func (r Redis) validate() error {
 	return nil
 }
 
-// Kafka lists the brokers to connect to.
+// Kafka lists the brokers to connect to. The worker needs them; for the
+// redirect service they are optional (empty: clicks are not recorded).
 type Kafka struct {
-	Brokers []string `env:"TERN_KAFKA_BROKERS,required,notEmpty"`
+	Brokers []string `env:"TERN_KAFKA_BROKERS"`
 }
 
-func (k Kafka) validate() error {
-	if len(k.Brokers) == 0 {
+// Enabled reports whether any broker is set.
+func (k Kafka) Enabled() bool { return len(k.Brokers) > 0 }
+
+func (k Kafka) validate(required bool) error {
+	if required && len(k.Brokers) == 0 {
 		return errors.New("TERN_KAFKA_BROKERS must list at least one host:port")
 	}
 	return nil
+}
+
+// ClickHouse is where clicks are stored, as a native-protocol URL:
+// clickhouse://user:password@host:9000/database. The worker writes it;
+// the API reads it for stats, and serves none when it is empty.
+type ClickHouse struct {
+	URL Secret `env:"TERN_CLICKHOUSE_URL"`
+}
+
+func (c ClickHouse) validate(required bool) error {
+	if c.URL == "" {
+		if required {
+			return errors.New("TERN_CLICKHOUSE_URL is required")
+		}
+		return nil
+	}
+	return validateURL("TERN_CLICKHOUSE_URL", string(c.URL), "clickhouse")
 }
 
 // ShortcodeKeys are the four Feistel round keys, written as comma-separated

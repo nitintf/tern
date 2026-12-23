@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/nitintf/tern/internal/cache"
+	"github.com/nitintf/tern/internal/clicks"
 	"github.com/nitintf/tern/internal/link"
 )
 
@@ -138,5 +139,45 @@ func TestReady(t *testing.T) {
 	down.Mount(r)
 	if rr := do(r, "GET", "/readyz"); rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("database down: ready = %d, want 503", rr.Code)
+	}
+}
+
+type clickLog struct{ got []clicks.Click }
+
+func (c *clickLog) Record(cl clicks.Click) { c.got = append(c.got, cl) }
+
+func TestServeRecordsClicks(t *testing.T) {
+	links := &fakeLinks{links: map[string]link.Link{
+		"abc1234": {ID: 9, Code: "abc1234", URL: "https://example.com/", OwnerID: 3},
+		"old-one": {ID: 10, Code: "old-one", URL: "https://example.com/", ExpiresAt: ptr(testNow.Add(-time.Hour))},
+	}}
+	log := &clickLog{}
+	h := New(Deps{
+		Resolver:      NewResolver(ResolverConfig{Links: links, Memory: cache.New[Lookup](100)}),
+		DB:            pinger{},
+		Now:           func() time.Time { return testNow },
+		Clicks:        log,
+		VisitorKey:    []byte("k"),
+		CountryHeader: "CF-IPCountry",
+	})
+	r := chi.NewRouter()
+	h.Mount(r)
+
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/abc1234", nil)
+	req.Header.Set("Referer", "https://news.example/")
+	req.Header.Set("User-Agent", "Firefox")
+	req.Header.Set("CF-IPCountry", "IN")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	do(r, "HEAD", "/abc1234") // a link checker, not a click
+	do(r, "GET", "/old-one")  // 410: nobody was redirected
+	do(r, "GET", "/nope1234") // 404
+
+	if len(log.got) != 1 {
+		t.Fatalf("recorded %d clicks, want 1", len(log.got))
+	}
+	c := log.got[0]
+	if c.Code != "abc1234" || c.LinkID != 9 || c.OwnerID != 3 || c.Referrer != "https://news.example/" ||
+		c.UserAgent != "Firefox" || c.Country != "IN" || len(c.Visitor) != 16 || !c.OccurredAt.Equal(testNow) {
+		t.Errorf("click = %+v", c)
 	}
 }

@@ -72,6 +72,9 @@ type API struct {
 
 	Auth  Auth  `envPrefix:"TERN_AUTH_"`
 	Email Email `envPrefix:"TERN_EMAIL_"`
+
+	// ClickHouse serves GET /stats. Empty: no stats routes.
+	ClickHouse ClickHouse
 }
 
 // Validate reports every problem with the API config at once.
@@ -83,6 +86,7 @@ func (c API) Validate() error {
 		validateURL("TERN_PUBLIC_URL", c.PublicURL, "http", "https"),
 		c.Auth.validate(c.Env),
 		c.Email.validate(c.Env),
+		c.ClickHouse.validate(false),
 	)
 }
 
@@ -90,11 +94,22 @@ func (c API) Validate() error {
 // never needs the shortcode keys: it looks codes up as they are.
 type Redirect struct {
 	Common
-	HTTP        HTTP     `envPrefix:"TERN_REDIRECT_"`
-	Replica     Postgres `envPrefix:"TERN_PG_REPLICA_"`
-	Redis       Redis
+	HTTP    HTTP     `envPrefix:"TERN_REDIRECT_"`
+	Replica Postgres `envPrefix:"TERN_PG_REPLICA_"`
+	Redis   Redis
+
+	// Kafka is where clicks are published. No brokers: clicks are not
+	// recorded, and redirects work the same.
 	Kafka       Kafka
 	ClicksTopic string `env:"TERN_KAFKA_CLICKS_TOPIC" envDefault:"tern.clicks"`
+	// VisitorKey keys the hash that counts unique visitors without
+	// storing IPs. Every instance needs the same key. Empty: a random key
+	// per process, so unique counts restart with it. Required in
+	// production when clicks are on.
+	VisitorKey Secret `env:"TERN_REDIRECT_VISITOR_KEY"`
+	// CountryHeader is the request header a CDN puts the visitor's
+	// country in, such as CF-IPCountry. Read only from trusted proxies.
+	CountryHeader string `env:"TERN_REDIRECT_COUNTRY_HEADER"`
 
 	// HomeURL is where / redirects, such as the web app. Empty: / is a 404.
 	HomeURL string `env:"TERN_REDIRECT_HOME_URL"`
@@ -113,7 +128,10 @@ func (c Redirect) Validate() error {
 		c.HTTP.validate("TERN_REDIRECT_"),
 		c.Replica.validate("TERN_PG_REPLICA_"),
 		c.Redis.validate(),
-		c.Kafka.validate(),
+		c.Kafka.validate(false),
+	}
+	if c.IsProduction() && c.Kafka.Enabled() && c.VisitorKey == "" {
+		errs = append(errs, errors.New("TERN_REDIRECT_VISITOR_KEY is required in production when clicks are recorded"))
 	}
 	if c.HomeURL != "" {
 		errs = append(errs, validateURL("TERN_REDIRECT_HOME_URL", c.HomeURL, "http", "https"))
@@ -131,7 +149,9 @@ type Worker struct {
 	Primary            Postgres `envPrefix:"TERN_PG_PRIMARY_"`
 	Redis              Redis
 	Kafka              Kafka
+	ClickHouse         ClickHouse
 	LinksTopic         string   `env:"TERN_KAFKA_LINKS_TOPIC" envDefault:"tern.link"`
+	ClicksTopic        string   `env:"TERN_KAFKA_CLICKS_TOPIC" envDefault:"tern.clicks"`
 	GroupID            string   `env:"TERN_KAFKA_GROUP_ID" envDefault:"tern-worker"`
 	EdgePurgeURLs      []string `env:"TERN_EDGE_PURGE_URLS"`
 	SafeBrowsingAPIKey Secret   `env:"TERN_SAFE_BROWSING_API_KEY"`
@@ -152,7 +172,8 @@ func (c Worker) Validate() error {
 		c.validateCommon(),
 		c.Primary.validate("TERN_PG_PRIMARY_"),
 		c.Redis.validate(),
-		c.Kafka.validate(),
+		c.Kafka.validate(true),
+		c.ClickHouse.validate(true),
 	}
 	for _, u := range c.EdgePurgeURLs {
 		errs = append(errs, validateURL("TERN_EDGE_PURGE_URLS", u, "http", "https"))

@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,8 +19,10 @@ import (
 	"time"
 
 	"github.com/nitintf/tern/internal/cache"
+	"github.com/nitintf/tern/internal/clicks"
 	"github.com/nitintf/tern/internal/config"
 	"github.com/nitintf/tern/internal/httpx"
+	"github.com/nitintf/tern/internal/kafkax"
 	"github.com/nitintf/tern/internal/logging"
 	"github.com/nitintf/tern/internal/redirect"
 	"github.com/nitintf/tern/internal/redisx"
@@ -37,6 +40,9 @@ const (
 	// maxInFlight caps concurrent requests; more wait, then get a 429.
 	// Most are answered from memory, so this can be high.
 	maxInFlight = 5000
+	// maxBufferedClicks is how many clicks may wait for Kafka. Past it,
+	// clicks are dropped: about 10 MB of memory at most.
+	maxBufferedClicks = 50_000
 )
 
 func main() {
@@ -77,24 +83,58 @@ func run() error {
 	if cfg.CacheSize > 0 {
 		rc.Memory = cache.New[redirect.Lookup](cfg.CacheSize)
 	}
+	var rdb interface {
+		redirect.Subscriber
+		Close() error
+	}
 	if cfg.UseRedis {
-		rdb := redisx.NewCluster(redisx.Options{Addrs: cfg.Redis.Addrs, DialHost: cfg.Redis.DialHost, Timeout: redisTimeout})
-		defer func() { _ = rdb.Close() }()
+		cluster := redisx.NewCluster(redisx.Options{Addrs: cfg.Redis.Addrs, DialHost: cfg.Redis.DialHost, Timeout: redisTimeout})
+		defer func() { _ = cluster.Close() }()
 		// Redis being down is not fatal: lookups fall through to Postgres.
 		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		if err := rdb.Ping(pingCtx).Err(); err != nil {
+		if err := cluster.Ping(pingCtx).Err(); err != nil {
 			log.Warn("redis not reachable; serving from postgres until it is", "err", err)
 		}
 		cancel()
-		rc.Remote = redirect.NewRedisCache(rdb)
+		rc.Remote = redirect.NewRedisCache(cluster)
+		rdb = cluster
+	}
+	resolver := redirect.NewResolver(rc)
+	if rdb != nil {
+		// The worker publishes codes whose links changed; drop them from
+		// memory so the change shows within a moment, not after 30s.
+		go redirect.Listen(ctx, rdb, resolver)
 	}
 
-	h := redirect.New(redirect.Deps{
-		Resolver: redirect.NewResolver(rc),
+	deps := redirect.Deps{
+		Resolver: resolver,
 		DB:       st,
 		HomeURL:  cfg.HomeURL,
 		Log:      log,
-	})
+	}
+	if cfg.Kafka.Enabled() {
+		producer, err := kafkax.NewProducer(cfg.Kafka.Brokers, cfg.ClicksTopic, maxBufferedClicks)
+		if err != nil {
+			return fmt.Errorf("kafka: %w", err)
+		}
+		pub := clicks.NewPublisher(producer, log.With("component", "clicks"))
+		defer pub.Close(5 * time.Second)
+		deps.Clicks = pub
+
+		deps.VisitorKey = []byte(cfg.VisitorKey)
+		if len(deps.VisitorKey) == 0 {
+			deps.VisitorKey = make([]byte, 32)
+			_, _ = rand.Read(deps.VisitorKey)
+			log.Info("TERN_REDIRECT_VISITOR_KEY not set: unique visitor counts start over when this process restarts")
+		}
+		// The country header is only trustworthy when set by our CDN.
+		if cfg.CountryHeader != "" && len(cfg.HTTP.TrustedProxies) == 0 {
+			log.Warn("TERN_REDIRECT_COUNTRY_HEADER ignored: without TERN_REDIRECT_TRUSTED_PROXIES any client could set it")
+		} else {
+			deps.CountryHeader = cfg.CountryHeader
+		}
+	}
+	h := redirect.New(deps)
 	router := httpx.NewRouter(log, httpx.RouterOptions{
 		JSONLogs:       jsonLogs,
 		Timeout:        requestTimeout,
@@ -120,7 +160,7 @@ func run() error {
 	serveErr := make(chan error, 1)
 	go func() {
 		log.Info("listening", "addr", cfg.HTTP.Addr, "env", cfg.Env,
-			"memory_cache", cfg.CacheSize, "redis", cfg.UseRedis)
+			"memory_cache", cfg.CacheSize, "redis", cfg.UseRedis, "clicks", cfg.Kafka.Enabled())
 		serveErr <- srv.ListenAndServe()
 	}()
 

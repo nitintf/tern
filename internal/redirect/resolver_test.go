@@ -312,7 +312,7 @@ func TestEncodeDecode(t *testing.T) {
 	for _, l := range []Lookup{
 		{},
 		{Found: true, URL: "https://example.com/"},
-		{Found: true, URL: "https://example.com/", ExpiresAt: exp, Disabled: true},
+		{Found: true, URL: "https://example.com/", ExpiresAt: exp, Disabled: true, LinkID: 9, OwnerID: 3},
 	} {
 		b, err := encode(l)
 		if err != nil {

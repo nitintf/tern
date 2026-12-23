@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 
+	"github.com/nitintf/tern/internal/clicks"
 	"github.com/nitintf/tern/internal/link"
 )
 
@@ -34,6 +37,11 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// ClickRecorder takes a click without waiting. *clicks.Publisher has it.
+type ClickRecorder interface {
+	Record(c clicks.Click)
+}
+
 // Deps are what the Handler needs.
 type Deps struct {
 	Resolver *Resolver
@@ -42,7 +50,14 @@ type Deps struct {
 	DB Pinger
 	// HomeURL is where / redirects, such as the web app. Empty: / is a 404.
 	HomeURL string
-	Log     *slog.Logger
+	// Clicks records each redirect. Nil: clicks are not recorded.
+	Clicks ClickRecorder
+	// VisitorKey keys clicks.Visitor. Required when Clicks is set.
+	VisitorKey []byte
+	// CountryHeader is the header the CDN puts the visitor's country in,
+	// such as CF-IPCountry. Empty: country is unknown.
+	CountryHeader string
+	Log           *slog.Logger
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -150,7 +165,31 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", l.URL)
 		w.Header().Set("Referrer-Policy", "unsafe-url")
 		w.WriteHeader(http.StatusFound)
+		// HEAD is link checkers and previews, not people following a link.
+		if h.deps.Clicks != nil && r.Method == http.MethodGet {
+			h.recordClick(r, code, l, now)
+		}
 	}
+}
+
+func (h *Handler) recordClick(r *http.Request, code string, l Lookup, now time.Time) {
+	ua := r.UserAgent()
+	c := clicks.Click{
+		ID:         uuid.Must(uuid.NewV7()),
+		OccurredAt: now,
+		Code:       code,
+		LinkID:     l.LinkID,
+		OwnerID:    l.OwnerID,
+		Referrer:   r.Referer(),
+		UserAgent:  ua,
+		Visitor:    clicks.Visitor(h.deps.VisitorKey, now, middleware.GetClientIP(r.Context()), ua),
+	}
+	if h.deps.CountryHeader != "" {
+		if cc := r.Header.Get(h.deps.CountryHeader); len(cc) == 2 {
+			c.Country = cc
+		}
+	}
+	h.deps.Clicks.Record(c)
 }
 
 // setMaxAge lets browsers and the CDN keep the answer for d; less than a

@@ -14,17 +14,22 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/go-co-op/gocron/v2"
 	"github.com/google/uuid"
 
+	"github.com/nitintf/tern/internal/analytics"
 	"github.com/nitintf/tern/internal/config"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/idempotency"
+	"github.com/nitintf/tern/internal/kafkax"
 	"github.com/nitintf/tern/internal/logging"
 	"github.com/nitintf/tern/internal/outbox"
+	"github.com/nitintf/tern/internal/purge"
+	"github.com/nitintf/tern/internal/redisx"
 	"github.com/nitintf/tern/internal/store/postgres"
 )
 
@@ -137,7 +142,44 @@ func run() error {
 	}
 	sched.Start()
 
+	// Kafka consumers. Each has its own consumer group, so a backlog of
+	// clicks never delays a purge.
+	rdb := redisx.NewCluster(redisx.Options{Addrs: cfg.Redis.Addrs, DialHost: cfg.Redis.DialHost, Timeout: time.Second})
+	defer func() { _ = rdb.Close() }()
+	ch, err := analytics.Open(ctx, string(cfg.ClickHouse.URL))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ch.Close() }()
+	if err := analytics.EnsureSchema(ctx, ch); err != nil {
+		return err
+	}
+
+	purger := purge.New(purge.Config{Redis: rdb, Edges: cfg.EdgePurgeURLs, Log: log.With("consumer", "purge")})
+	clickLoader := analytics.NewConsumer(analytics.NewWriter(ch), log.With("consumer", "clicks"))
+	consumers := []struct {
+		name, topic string
+		batch       int
+		handle      kafkax.Handler
+	}{
+		{"purge", cfg.LinksTopic, 100, purger.Handle},
+		// Big batches: ClickHouse prefers few large inserts.
+		{"clicks", cfg.ClicksTopic, 10_000, clickLoader.Handle},
+	}
+	var consuming sync.WaitGroup
+	for _, c := range consumers {
+		client, err := kafkax.NewConsumer(cfg.Kafka.Brokers, cfg.GroupID+"-"+c.name, c.topic)
+		if err != nil {
+			return fmt.Errorf("kafka %s consumer: %w", c.name, err)
+		}
+		consuming.Go(func() {
+			defer client.Close() // leaves the group, so partitions move at once
+			kafkax.Consume(ctx, client, c.batch, log.With("consumer", c.name), c.handle)
+		})
+	}
+
 	log.Info("started", "health_addr", cfg.HealthAddr, "env", cfg.Env,
+		"links_topic", cfg.LinksTopic, "clicks_topic", cfg.ClicksTopic, "edges", len(cfg.EdgePurgeURLs),
 		"outbox_retention", cfg.OutboxRetention, "outbox_cleanup_interval", cfg.OutboxCleanupInterval)
 
 	select {
@@ -151,6 +193,7 @@ func run() error {
 	if err := sched.Shutdown(); err != nil { // cancels job contexts, waits for running jobs
 		log.Warn("scheduler shutdown", "err", err)
 	}
+	consuming.Wait() // ctx is cancelled: each finishes its batch and stops
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

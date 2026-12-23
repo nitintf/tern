@@ -78,3 +78,44 @@ func TestSecretsAreRedacted(t *testing.T) {
 		}
 	}
 }
+
+func setRedirectEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("TERN_REDIRECT_ADDR", ":8081")
+	t.Setenv("TERN_PG_REPLICA_URL", "postgres://tern:tern@localhost:5433/tern?sslmode=disable")
+	t.Setenv("TERN_REDIS_ADDRS", "redis-1:7001")
+	t.Setenv("TERN_KAFKA_BROKERS", "")
+}
+
+func TestRedirectRunsWithoutKafka(t *testing.T) {
+	setRedirectEnv(t)
+	cfg, err := Load[Redirect]()
+	if err != nil {
+		t.Fatalf("Load without Kafka: %v", err)
+	}
+	if cfg.Kafka.Enabled() {
+		t.Error("Kafka enabled with no brokers")
+	}
+
+	t.Setenv("TERN_ENV", "production")
+	t.Setenv("TERN_KAFKA_BROKERS", "kafka:9092")
+	if _, err := Load[Redirect](); err == nil || !strings.Contains(err.Error(), "TERN_REDIRECT_VISITOR_KEY") {
+		t.Errorf("production clicks without a visitor key: err = %v", err)
+	}
+}
+
+func TestWorkerNeedsKafkaAndClickHouse(t *testing.T) {
+	t.Setenv("TERN_PG_PRIMARY_URL", "postgres://tern:tern@localhost:5432/tern?sslmode=disable")
+	t.Setenv("TERN_REDIS_ADDRS", "redis-1:7001")
+	t.Setenv("TERN_KAFKA_BROKERS", "")
+	t.Setenv("TERN_CLICKHOUSE_URL", "")
+	_, err := Load[Worker]()
+	if err == nil || !strings.Contains(err.Error(), "TERN_KAFKA_BROKERS") || !strings.Contains(err.Error(), "TERN_CLICKHOUSE_URL") {
+		t.Fatalf("err = %v, want both named", err)
+	}
+	t.Setenv("TERN_KAFKA_BROKERS", "localhost:19092")
+	t.Setenv("TERN_CLICKHOUSE_URL", "http://localhost:8123")
+	if _, err := Load[Worker](); err == nil || !strings.Contains(err.Error(), "must use clickhouse") {
+		t.Fatalf("http ClickHouse URL: err = %v", err)
+	}
+}

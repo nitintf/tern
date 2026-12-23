@@ -18,6 +18,7 @@ import (
 
 	"github.com/alexedwards/scs/pgxstore"
 
+	"github.com/nitintf/tern/internal/analytics"
 	"github.com/nitintf/tern/internal/api"
 	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/config"
@@ -123,6 +124,19 @@ func run() error {
 		return err
 	}
 
+	// Click stats are optional: without ClickHouse the dashboard says
+	// stats aren't recorded, and everything else works.
+	var stats api.StatsReader
+	if cfg.ClickHouse.URL != "" {
+		ch, err := analytics.Open(ctx, string(cfg.ClickHouse.URL))
+		if err != nil {
+			log.Warn("clickhouse not reachable; serving no stats until restart", "err", err)
+		} else {
+			defer func() { _ = ch.Close() }()
+			stats = analytics.NewReader(ch)
+		}
+	}
+
 	h := api.New(api.Deps{
 		Store:           st,
 		IDs:             ids,
@@ -131,6 +145,7 @@ func run() error {
 		Log:             log,
 		Sessions:        authSvc.Middleware,
 		Idempotency:     st,
+		Stats:           stats,
 		CreateRateLimit: createRateLimit,
 	})
 	router := httpx.NewRouter(log, httpx.RouterOptions{

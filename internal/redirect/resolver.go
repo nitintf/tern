@@ -45,6 +45,9 @@ type Lookup struct {
 	ExpiresAt time.Time
 	// Disabled is true when the link was turned off.
 	Disabled bool
+	// LinkID and OwnerID go into click events.
+	LinkID  uint64
+	OwnerID int64
 }
 
 // Status reports whether the looked-up link redirects at time now.
@@ -60,7 +63,7 @@ func (l Lookup) Status(now time.Time) link.Status {
 }
 
 func lookupOf(l link.Link) Lookup {
-	lk := Lookup{Found: true, URL: l.URL, Disabled: l.DisabledAt != nil}
+	lk := Lookup{Found: true, URL: l.URL, Disabled: l.DisabledAt != nil, LinkID: l.ID, OwnerID: l.OwnerID}
 	if l.ExpiresAt != nil {
 		lk.ExpiresAt = *l.ExpiresAt
 	}

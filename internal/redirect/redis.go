@@ -14,7 +14,39 @@ import (
 // is part of the key, so a change to the stored format starts from empty
 // keys instead of misreading old ones. The worker deletes these keys when
 // a link changes.
-func CacheKey(code string) string { return "tern:link:v1:" + code }
+func CacheKey(code string) string { return "tern:link:v2:" + code }
+
+// InvalidateChannel is the Redis pub/sub channel the worker publishes a
+// code on when its link changes. Every redirect instance listens and drops
+// the code from its memory cache (Listen).
+const InvalidateChannel = "tern:link:invalidate"
+
+// Subscriber is the part of a Redis client Listen needs.
+// *redis.ClusterClient has it.
+type Subscriber interface {
+	Subscribe(ctx context.Context, channels ...string) *redis.PubSub
+}
+
+// Listen drops each code published on InvalidateChannel from r's memory
+// cache, until ctx is cancelled. The client resubscribes by itself after
+// a disconnect; codes published while it was away are missed, and their
+// memory entries expire on their own within TTLs.Memory.
+func Listen(ctx context.Context, sub Subscriber, r *Resolver) {
+	ps := sub.Subscribe(ctx, InvalidateChannel)
+	defer func() { _ = ps.Close() }()
+	ch := ps.Channel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg, ok := <-ch:
+			if !ok {
+				return
+			}
+			r.Forget(msg.Payload)
+		}
+	}
+}
 
 // RedisCache stores Lookups in Redis. Use it as ResolverConfig.Remote.
 type RedisCache struct {
@@ -34,10 +66,12 @@ type stored struct {
 	URL      string `json:"u,omitempty"`
 	Expires  int64  `json:"e,omitempty"` // Unix milliseconds; 0 means never
 	Disabled bool   `json:"d,omitempty"`
+	LinkID   uint64 `json:"i,omitempty"`
+	OwnerID  int64  `json:"o,omitempty"`
 }
 
 func encode(l Lookup) ([]byte, error) {
-	s := stored{Missing: !l.Found, URL: l.URL, Disabled: l.Disabled}
+	s := stored{Missing: !l.Found, URL: l.URL, Disabled: l.Disabled, LinkID: l.LinkID, OwnerID: l.OwnerID}
 	if !l.ExpiresAt.IsZero() {
 		s.Expires = l.ExpiresAt.UnixMilli()
 	}
@@ -49,7 +83,7 @@ func decode(b []byte) (Lookup, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return Lookup{}, err
 	}
-	l := Lookup{Found: !s.Missing, URL: s.URL, Disabled: s.Disabled}
+	l := Lookup{Found: !s.Missing, URL: s.URL, Disabled: s.Disabled, LinkID: s.LinkID, OwnerID: s.OwnerID}
 	if s.Expires != 0 {
 		l.ExpiresAt = time.UnixMilli(s.Expires).UTC()
 	}

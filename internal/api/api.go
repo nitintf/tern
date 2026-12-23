@@ -64,6 +64,10 @@ type Deps struct {
 	// turns idempotency keys off.
 	Idempotency idempotency.Store
 
+	// Stats serves GET /stats and GET /links/{code}/stats. Nil: those
+	// routes do not exist, and the dashboard says stats aren't recorded.
+	Stats StatsReader
+
 	// CreateRateLimit is how many links one client IP may create per
 	// minute, on top of the router-wide limit. 0 turns it off.
 	CreateRateLimit int
@@ -116,7 +120,20 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(create...).Post("/", h.createLink)
 		r.Get("/{code}", h.getLink)
 		r.Delete("/{code}", h.disableLink)
+		if h.Stats != nil {
+			r.Get("/{code}/stats", h.linkStats)
+		}
 	})
+
+	if h.Stats != nil {
+		r.Group(func(r chi.Router) {
+			if h.Sessions != nil {
+				r.Use(h.Sessions)
+			}
+			r.Use(auth.RequireUser)
+			r.Get("/stats", h.allStats)
+		})
+	}
 }
 
 // userScope keeps each user's idempotency keys apart. RequireUser runs

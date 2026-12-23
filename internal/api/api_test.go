@@ -133,13 +133,14 @@ type testServer struct {
 	handler http.Handler
 	store   *fakeStore
 	ids     *counterIDs
+	stats   *fakeStats
 	logs    *bytes.Buffer
 }
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	public, _ := url.Parse("https://tern.example")
-	st, ids := newFakeStore(), &counterIDs{}
+	st, ids, stats := newFakeStore(), &counterIDs{}, &fakeStats{}
 	logs := &bytes.Buffer{}
 	logger := logging.New(logs, true, slog.LevelDebug)
 	h := New(Deps{
@@ -149,11 +150,12 @@ func newTestServer(t *testing.T) *testServer {
 		PublicURL: public,
 		Log:       logger,
 		Sessions:  fakeSessions,
+		Stats:     stats,
 		Now:       func() time.Time { return testNow },
 	})
 	r := httpx.NewRouter(logger, httpx.RouterOptions{JSONLogs: true, Timeout: time.Second, MaxInFlight: 10})
 	h.Mount(r)
-	return &testServer{handler: r, store: st, ids: ids, logs: logs}
+	return &testServer{handler: r, store: st, ids: ids, stats: stats, logs: logs}
 }
 
 // testUserHeader names the user a test request is from. fakeSessions
