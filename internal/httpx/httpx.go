@@ -4,6 +4,8 @@ package httpx
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 )
@@ -36,4 +38,28 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // WriteError writes an ErrorBody.
 func WriteError(w http.ResponseWriter, status int, code, message string) {
 	WriteJSON(w, status, ErrorBody{Error: ErrorDetail{Code: code, Message: message}})
+}
+
+// DecodeJSON reads one JSON object of at most maxBytes into dst. It
+// writes the error response itself and returns false if the body is too
+// big, malformed, has unknown fields or has anything after the object.
+func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(dst); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "request body is too large")
+			return false
+		}
+		WriteError(w, http.StatusBadRequest, "invalid_json", "invalid JSON: "+err.Error())
+		return false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		WriteError(w, http.StatusBadRequest, "invalid_json", "body must hold a single JSON object")
+		return false
+	}
+	return true
 }

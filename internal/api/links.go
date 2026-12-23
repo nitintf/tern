@@ -1,10 +1,8 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -55,7 +53,7 @@ func (h *Handler) toResponse(l link.Link) linkResponse {
 // createLink handles POST /links.
 func (h *Handler) createLink(w http.ResponseWriter, r *http.Request) {
 	var req createLinkRequest
-	if !decodeJSON(w, r, &req) {
+	if !httpx.DecodeJSON(w, r, &req, maxBodyBytes) {
 		return
 	}
 	now := h.Now().UTC()
@@ -178,30 +176,6 @@ func linkAttrs(l link.Link) []slog.Attr {
 		slog.Uint64("link.id", l.ID),
 		slog.Bool("link.custom", l.Custom),
 	}
-}
-
-// decodeJSON reads one JSON object into dst. It writes the error response
-// itself and returns false if the body is too big, malformed, has unknown
-// fields or has anything after the object.
-func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(dst); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			httpx.WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "request body is too large")
-			return false
-		}
-		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", "invalid JSON: "+err.Error())
-		return false
-	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", "body must hold a single JSON object")
-		return false
-	}
-	return true
 }
 
 // hostOf returns only the host of a destination URL, for logging. Paths
