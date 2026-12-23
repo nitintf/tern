@@ -1,0 +1,26 @@
+{
+  "name": "@tern/emails",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Tern's email templates in React Email, rendered to internal/email/templates for the API to embed.",
+  "scripts": {
+    "generate": "tsx scripts/build.tsx",
+    "check": "tsx scripts/build.tsx --check",
+    "preview": "email dev --dir emails --port 3030",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@react-email/ui": "6.11.20",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "react-email": "6.11.20",
+    "tsx": "4.23.15",
+    "typescript": "~5.9.0"
+  }
+}
