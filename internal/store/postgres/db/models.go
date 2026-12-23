@@ -39,3 +39,24 @@ type Outbox struct {
 	Payload       []byte
 	CreatedAt     time.Time
 }
+
+type Session struct {
+	Token  string
+	Data   []byte
+	Expiry time.Time
+}
+
+type User struct {
+	ID             int64
+	Email          string
+	PasswordHash   *string
+	SessionVersion int32
+	CreatedAt      time.Time
+}
+
+type UserIdentity struct {
+	Provider       string
+	ProviderUserID string
+	UserID         int64
+	CreatedAt      time.Time
+}
