@@ -4,7 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/testing/protocmp"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	eventsv1 "github.com/nitintf/tern/internal/events/v1"
 	"github.com/nitintf/tern/internal/link"
@@ -23,18 +26,19 @@ func TestLinkCreatedRoundTrip(t *testing.T) {
 	if err := proto.Unmarshal(payload, &ev); err != nil {
 		t.Fatal(err)
 	}
-	got := ev.GetCreated().GetLink()
-	if got == nil {
-		t.Fatalf("event = %v, want a LinkCreated", &ev)
-	}
-	if got.GetId() != l.ID || got.GetCode() != l.Code || got.GetUrl() != l.URL || got.GetCustom() {
-		t.Errorf("link = %v, want %+v", got, l)
-	}
-	if !got.GetCreatedAt().AsTime().Equal(created) || !got.GetExpiresAt().AsTime().Equal(exp) {
-		t.Errorf("times = %v, %v, want %v, %v", got.GetCreatedAt(), got.GetExpiresAt(), created, exp)
-	}
-	if got.DisabledAt != nil {
-		t.Errorf("DisabledAt = %v, want unset for an active link", got.DisabledAt)
+	want := &eventsv1.LinkEvent{Event: &eventsv1.LinkEvent_Created{Created: &eventsv1.LinkCreated{
+		Link: &eventsv1.Link{
+			Id:        1001,
+			Code:      "ejQ3f0S",
+			Url:       "https://example.com/a",
+			CreatedAt: timestamppb.New(created),
+			ExpiresAt: timestamppb.New(exp),
+			// DisabledAt unset: the link is active.
+		},
+	}}}
+	// protocmp teaches cmp to compare protobuf messages field by field.
+	if diff := cmp.Diff(want, &ev, protocmp.Transform()); diff != "" {
+		t.Errorf("event mismatch (-want +got):\n%s", diff)
 	}
 }
 

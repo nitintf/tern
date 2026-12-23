@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
@@ -245,15 +246,12 @@ func countEvents(t *testing.T, pool *pgxpool.Pool, code, eventType string) int {
 	return n
 }
 
+// assertSameLink compares every field. cmp uses time.Time's Equal method,
+// so the same instant in different time zones counts as equal.
 func assertSameLink(t *testing.T, got, want link.Link) {
 	t.Helper()
-	sameTime := func(a, b *time.Time) bool {
-		return (a == nil && b == nil) || (a != nil && b != nil && a.Equal(*b))
-	}
-	if got.ID != want.ID || got.Code != want.Code || got.Custom != want.Custom || got.URL != want.URL ||
-		!got.CreatedAt.Equal(want.CreatedAt) || !sameTime(got.ExpiresAt, want.ExpiresAt) ||
-		!sameTime(got.DisabledAt, want.DisabledAt) {
-		t.Errorf("link = %+v, want %+v", got, want)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("link mismatch (-want +got):\n%s", diff)
 	}
 }
 

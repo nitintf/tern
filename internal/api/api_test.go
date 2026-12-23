@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/link"
@@ -148,11 +149,18 @@ func TestCreateLinkGenerated(t *testing.T) {
 		t.Fatalf("status = %d, body %s", rr.Code, rr.Body)
 	}
 	got := decode[linkResponse](t, rr)
-	if len(got.Code) != shortcode.Length || got.Custom {
-		t.Errorf("code = %q custom = %v, want a generated 7-character code", got.Code, got.Custom)
+	if len(got.Code) != shortcode.Length {
+		t.Fatalf("code = %q, want a generated %d-character code", got.Code, shortcode.Length)
 	}
-	if got.ShortURL != "https://tern.example/"+got.Code || got.Status != "active" || !got.CreatedAt.Equal(testNow) {
-		t.Errorf("response = %+v", got)
+	want := linkResponse{
+		Code:      got.Code, // generated, checked above
+		ShortURL:  "https://tern.example/" + got.Code,
+		URL:       "https://example.com/a?token=secret",
+		Status:    "active",
+		CreatedAt: testNow,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("response mismatch (-want +got):\n%s", diff)
 	}
 	if loc := rr.Header().Get("Location"); loc != "/links/"+got.Code {
 		t.Errorf("Location = %q", loc)
@@ -172,14 +180,23 @@ func TestCreateLinkGenerated(t *testing.T) {
 
 func TestCreateLinkAliasAndExpiry(t *testing.T) {
 	s := newTestServer(t)
-	exp := testNow.Add(time.Hour).Format(time.RFC3339)
-	rr := s.do(t, http.MethodPost, "/links", `{"url":"https://example.com","alias":"launch-day","expires_at":"`+exp+`"}`)
+	exp := testNow.Add(time.Hour)
+	rr := s.do(t, http.MethodPost, "/links",
+		`{"url":"https://example.com","alias":"launch-day","expires_at":"`+exp.Format(time.RFC3339)+`"}`)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body %s", rr.Code, rr.Body)
 	}
-	got := decode[linkResponse](t, rr)
-	if got.Code != "launch-day" || !got.Custom || got.ExpiresAt == nil {
-		t.Errorf("response = %+v", got)
+	want := linkResponse{
+		Code:      "launch-day",
+		ShortURL:  "https://tern.example/launch-day",
+		URL:       "https://example.com",
+		Custom:    true,
+		Status:    "active",
+		CreatedAt: testNow,
+		ExpiresAt: &exp,
+	}
+	if diff := cmp.Diff(want, decode[linkResponse](t, rr)); diff != "" {
+		t.Errorf("response mismatch (-want +got):\n%s", diff)
 	}
 
 	rr = s.do(t, http.MethodPost, "/links", `{"url":"https://example.com/other","alias":"launch-day"}`)
