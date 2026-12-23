@@ -38,11 +38,13 @@ To see what happens to reads when the primary dies, stop it with `docker compose
 
 ## Redis Cluster
 
-Three masters is the smallest cluster Redis allows. Each node announces its hostname (`redis-1` and so on) and its own port, so cluster redirects work inside Compose. To connect from your machine with a cluster-aware client, add the hostnames to `/etc/hosts`:
+Three masters is the smallest cluster Redis allows. Each node announces its hostname (`redis-1` and so on) and its own port, so cluster redirects work inside Compose. Your machine can't resolve those names, but every node publishes its own port on localhost, so the Go services set `TERN_REDIS_DIAL_HOST=127.0.0.1`: they dial each node at that host, keeping its port. Another cluster-aware client on your machine needs the names in `/etc/hosts` instead:
 
 ```
 127.0.0.1 redis-1 redis-2 redis-3 redis-4 redis-5 redis-6
 ```
+
+To see what the redirect service caches, `redis-cli -c -p 7001 get tern:link:v1:<code>` (inside any node's container).
 
 To practise failover, start with `--profile failover`, then stop a master:
 
@@ -102,4 +104,4 @@ curl -X PURGE localhost:6081/abc
 curl -X PURGE localhost:6082/abc
 ```
 
-Redirects without a `Cache-Control` header are cached for 60 seconds and 404s for 10 seconds. If the backend is down, an edge serves its stale copy for up to an hour.
+The redirect service sends `Cache-Control` itself: 60 seconds for a redirect (less when the link expires sooner), 10 seconds for a 404. Responses without the header fall back to the same times. If the backend is down, an edge serves its stale copy for up to an hour.
