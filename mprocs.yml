@@ -1,0 +1,45 @@
+# Local development: every process in one terminal, one pane each.
+#
+#   make dev            (or: mprocs --config mprocs.yml)
+#
+# Install mprocs with `brew install mprocs`; make dev falls back to npx.
+# Keys: arrows pick a pane, s starts, x stops, r restarts, q quits (and
+# stops everything, containers included; their data stays).
+#
+# The Go services wait for the containers they need, then run with the
+# root .env.local loaded. The dashboard reads web/.env.local.
+
+procs:
+  # Each process stops with Ctrl-C typed into its terminal, which reaches
+  # every program in it (make, go run and the binary; pnpm and Vite), as
+  # it does in a shell. A signal sent by mprocs would only reach the
+  # outer shell, so quitting would hang.
+  infra:
+    # In the foreground, so quitting mprocs stops the containers too.
+    shell: docker compose -f docker-compose.local.yml up
+    stop:
+      send-keys: ["<C-c>"]
+
+  api:
+    shell: scripts/wait-for-infra.sh pg-primary && make run CMD=api
+    stop:
+      send-keys: ["<C-c>"]
+
+  worker:
+    shell: scripts/wait-for-infra.sh pg-primary && make run CMD=worker
+    stop:
+      send-keys: ["<C-c>"]
+
+  redirect:
+    # cmd/redirect has no main package yet, so this doesn't start on its
+    # own. Select it and press s once it does, or set autostart: true.
+    shell: scripts/wait-for-infra.sh pg-replica redis-cluster-init && make run CMD=redirect
+    autostart: false
+    stop:
+      send-keys: ["<C-c>"]
+
+  web:
+    cwd: <CONFIG_DIR>/web
+    shell: pnpm install --frozen-lockfile --silent && pnpm dev
+    stop:
+      send-keys: ["<C-c>"]

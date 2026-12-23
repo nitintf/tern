@@ -1,0 +1,74 @@
+# Git hooks, run by lefthook (https://lefthook.dev).
+#
+#   brew install lefthook && make hooks
+#
+# pre-commit is quick and looks only at staged files. pre-push runs the
+# slower checks CI would. Skip once with LEFTHOOK=0 git commit ..., or
+# one command with LEFTHOOK_EXCLUDE=go-lint git push.
+
+pre-commit:
+  parallel: true
+  commands:
+    no-env-files:
+      # .env and .env.local hold secrets; only .env.example is committed.
+      glob: "{.env,.env.*,**/.env,**/.env.*}"
+      exclude:
+        - ".env.example"
+        - "**/.env.example"
+      run: 'echo "Do not commit env files with real values. Staged: {staged_files}" >&2; exit 1'
+
+    go-fmt:
+      glob: "*.go"
+      exclude: "internal/**/db/*.go"
+      run: golangci-lint fmt {staged_files}
+      stage_fixed: true
+
+    go-vet:
+      glob: "*.go"
+      run: go vet ./...
+
+    go-mod-tidy:
+      glob: "{go.mod,go.sum}"
+      run: go mod tidy -diff
+
+    sqlc-generated:
+      # Generated code must match the SQL it comes from.
+      glob: "internal/store/postgres/{queries/*.sql,db/*.go}"
+      run: go tool sqlc diff
+
+    web-typecheck:
+      root: "web/"
+      glob: "*.{ts,tsx}"
+      run: pnpm exec tsc
+
+    web-locales:
+      # Every YAML translation file must parse.
+      root: "web/"
+      glob: "src/locales/**/*.yml"
+      run: node -e 'const y=require("yaml");for(const f of process.argv.slice(1))y.parse(require("fs").readFileSync(f,"utf8"))' {staged_files}
+
+    email-templates:
+      # The rendered templates must match their React Email source.
+      glob: "{tools/emails/**/*.{ts,tsx},internal/email/templates/*}"
+      run: make emails-check
+
+commit-msg:
+  commands:
+    conventional:
+      run: scripts/check-commit-msg.sh {1}
+
+pre-push:
+  parallel: true
+  commands:
+    go-lint:
+      glob: "*.go"
+      run: golangci-lint run ./...
+
+    go-test:
+      glob: "*.go"
+      run: go test -race ./...
+
+    web-build:
+      root: "web/"
+      glob: "*.{ts,tsx,css,yml,html}"
+      run: pnpm build

@@ -12,7 +12,7 @@ GOOSE     = go tool goose -dir migrations
 BUF       = go tool -modfile=tools/buf.mod buf
 
 .PHONY: help run generate proto-lint proto-breaking test-integration migrate-up migrate-down migrate-status migrate-new fmt fmt-check lint vet test race fuzz cover tidy check \
-        up up-failover down reset ps logs
+        up up-failover down reset ps logs dev hooks emails emails-check emails-preview web-install web-dev web-build
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -96,6 +96,32 @@ down: ## Stop local infrastructure, keep data
 
 reset: ## Stop local infrastructure and DELETE all local data
 	$(COMPOSE) --profile failover down -v
+
+dev: ## Start containers, api, worker and the dashboard in one terminal (mprocs.yml)
+	@if command -v mprocs >/dev/null; then mprocs --config mprocs.yml; \
+	else npx -y mprocs --config mprocs.yml; fi
+
+hooks: ## Install the git hooks from lefthook.yml (needs lefthook: brew install lefthook)
+	@if command -v lefthook >/dev/null; then lefthook install; \
+	else npx -y lefthook install; fi
+
+emails: ## Render the React Email templates (tools/emails) into internal/email/templates
+	cd tools/emails && pnpm install --frozen-lockfile --silent && pnpm generate
+
+emails-check: ## Fail if internal/email/templates is stale
+	cd tools/emails && pnpm install --frozen-lockfile --silent && pnpm check
+
+emails-preview: ## Preview the email templates in a browser on :3030
+	cd tools/emails && pnpm preview
+
+web-install: ## Install the dashboard's dependencies
+	cd web && pnpm install
+
+web-dev: ## Run the dashboard on :5173, proxying /api to the API on :8090
+	cd web && pnpm dev
+
+web-build: ## Type-check and build the dashboard into web/dist
+	cd web && pnpm build
 
 ps: ## Show container status
 	$(COMPOSE) --profile failover ps

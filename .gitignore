@@ -3,3 +3,12 @@
 *.log
 coverage.out
 .env.local
+
+# Dashboard (web/)
+web/node_modules/
+web/dist/
+web/.tanstack/
+
+# Email templates tool (tools/emails/)
+tools/emails/node_modules/
+tools/emails/.react-email/
