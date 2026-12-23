@@ -31,10 +31,8 @@ procs:
       send-keys: ["<C-c>"]
 
   redirect:
-    # cmd/redirect has no main package yet, so this doesn't start on its
-    # own. Select it and press s once it does, or set autostart: true.
+    # Short links on :8081. Works without Redis too, only slower.
     shell: scripts/wait-for-infra.sh pg-replica redis-cluster-init && make run CMD=redirect
-    autostart: false
     stop:
       send-keys: ["<C-c>"]
 

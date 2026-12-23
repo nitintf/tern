@@ -31,6 +31,10 @@ type RouterOptions struct {
 	// RateLimit is how many requests per minute one client IP may make
 	// across all routes. 0 turns it off.
 	RateLimit int
+	// SkipLog, if set, leaves out of the request log the requests it
+	// returns true for. The redirect service skips its redirects: at
+	// thousands a second, a line each would cost more than the redirect.
+	SkipLog func(r *http.Request, status int) bool
 	// MaxInFlight caps requests handled at once. Past it, requests wait
 	// up to Timeout for a slot and then get a 429, so a traffic spike
 	// cannot exhaust memory or the database pool.
@@ -69,7 +73,10 @@ func NewRouter(log *slog.Logger, o RouterOptions) chi.Router {
 		RecoverPanics: true,
 		// Readiness probes succeed every few seconds; log only failures.
 		Skip: func(r *http.Request, status int) bool {
-			return r.URL.Path == "/readyz" && status == http.StatusOK
+			if r.URL.Path == "/readyz" && status == http.StatusOK {
+				return true
+			}
+			return o.SkipLog != nil && o.SkipLog(r, status)
 		},
 	}))
 	if o.RateLimit > 0 {

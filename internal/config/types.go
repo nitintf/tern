@@ -65,6 +65,13 @@ func (p Postgres) validate(prefix string) error {
 // Redis lists the cluster's seed nodes. The client finds the rest.
 type Redis struct {
 	Addrs []string `env:"TERN_REDIS_ADDRS,required,notEmpty"`
+
+	// DialHost, if set, is the host every node is reached at, keeping the
+	// node's own port. Locally the nodes announce Compose hostnames
+	// (redis-1...) that your machine cannot resolve, while each node's
+	// port is published on localhost: set it to 127.0.0.1. Empty in
+	// production.
+	DialHost string `env:"TERN_REDIS_DIAL_HOST"`
 }
 
 func (r Redis) validate() error {

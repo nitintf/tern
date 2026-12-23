@@ -1,0 +1,142 @@
+package redirect
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/nitintf/tern/internal/cache"
+	"github.com/nitintf/tern/internal/link"
+)
+
+type pinger struct{ err error }
+
+func (p pinger) Ping(context.Context) error { return p.err }
+
+var testNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+func newTestServer(t *testing.T, links *fakeLinks, home string) http.Handler {
+	t.Helper()
+	h := New(Deps{
+		Resolver: NewResolver(ResolverConfig{Links: links, Memory: cache.New[Lookup](100)}),
+		DB:       pinger{},
+		HomeURL:  home,
+		Now:      func() time.Time { return testNow },
+	})
+	r := chi.NewRouter()
+	h.Mount(r)
+	return r
+}
+
+func do(h http.Handler, method, path string) *httptest.ResponseRecorder {
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequestWithContext(context.Background(), method, path, nil))
+	return rr
+}
+
+func ptr(t time.Time) *time.Time { return &t }
+
+func TestServe(t *testing.T) {
+	links := &fakeLinks{links: map[string]link.Link{
+		"abc1234":    {Code: "abc1234", URL: "https://example.com/a?b=c"},
+		"soon-gone":  {Code: "soon-gone", URL: "https://example.com/s", ExpiresAt: ptr(testNow.Add(20 * time.Second))},
+		"old-one":    {Code: "old-one", URL: "https://example.com/o", ExpiresAt: ptr(testNow.Add(-time.Hour))},
+		"turned-off": {Code: "turned-off", URL: "https://example.com/t", DisabledAt: ptr(testNow.Add(-time.Hour))},
+	}}
+	srv := newTestServer(t, links, "")
+
+	tests := []struct {
+		name, method, path string
+		status             int
+		location, cacheCtl string
+		body               string
+	}{
+		{"redirect", "GET", "/abc1234", 302, "https://example.com/a?b=c", "public, max-age=60", ""},
+		{"head", "HEAD", "/abc1234", 302, "https://example.com/a?b=c", "public, max-age=60", ""},
+		{"expiring soon", "GET", "/soon-gone", 302, "https://example.com/s", "public, max-age=20", ""},
+		{"expired", "GET", "/old-one", 410, "", "public, max-age=60", "expired"},
+		{"disabled", "GET", "/turned-off", 410, "", "public, max-age=60", "turned off"},
+		{"unknown", "GET", "/nope123", 404, "", "public, max-age=10", "This link"},
+		{"case-sensitive", "GET", "/ABC1234", 404, "", "public, max-age=10", ""},
+		{"not a code", "GET", "/favicon.ico", 404, "", "public, max-age=10", ""},
+		{"too short", "GET", "/ab", 404, "", "public, max-age=10", ""},
+		{"nested path", "GET", "/abc1234/x", 404, "", "public, max-age=10", ""},
+		{"root without home", "GET", "/", 404, "", "public, max-age=10", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rr := do(srv, tt.method, tt.path)
+			if rr.Code != tt.status {
+				t.Fatalf("status = %d, want %d", rr.Code, tt.status)
+			}
+			if got := rr.Header().Get("Location"); got != tt.location {
+				t.Errorf("Location = %q, want %q", got, tt.location)
+			}
+			if got := rr.Header().Get("Cache-Control"); got != tt.cacheCtl {
+				t.Errorf("Cache-Control = %q, want %q", got, tt.cacheCtl)
+			}
+			if !strings.Contains(rr.Body.String(), tt.body) {
+				t.Errorf("body does not mention %q", tt.body)
+			}
+		})
+	}
+
+	// Malformed codes never reached a cache or the database.
+	before := links.reads.Load()
+	do(srv, "GET", "/robots.txt")
+	do(srv, "GET", "/"+strings.Repeat("a", 51))
+	if links.reads.Load() != before {
+		t.Error("a malformed code was looked up")
+	}
+}
+
+func TestServeReportsLayer(t *testing.T) {
+	links := &fakeLinks{links: map[string]link.Link{"abc1234": {Code: "abc1234", URL: "https://example.com/"}}}
+	srv := newTestServer(t, links, "")
+	for _, want := range []string{"postgres", "memory"} {
+		if got := do(srv, "GET", "/abc1234").Header().Get(CacheHeader); got != want {
+			t.Errorf("%s = %q, want %q", CacheHeader, got, want)
+		}
+	}
+}
+
+func TestServeDatabaseDown(t *testing.T) {
+	links := &fakeLinks{err: errors.New("replica down")}
+	rr := do(newTestServer(t, links, ""), "GET", "/abc1234")
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Cache-Control") != "no-store" || rr.Header().Get("Retry-After") == "" {
+		t.Fatalf("got %d, Cache-Control %q; want an uncached 503 with Retry-After", rr.Code, rr.Header().Get("Cache-Control"))
+	}
+}
+
+func TestHome(t *testing.T) {
+	rr := do(newTestServer(t, &fakeLinks{}, "https://app.example/"), "GET", "/")
+	if rr.Code != http.StatusFound || rr.Header().Get("Location") != "https://app.example/" {
+		t.Fatalf("GET / = %d to %q", rr.Code, rr.Header().Get("Location"))
+	}
+}
+
+func TestReady(t *testing.T) {
+	h := New(Deps{Resolver: NewResolver(ResolverConfig{Links: &fakeLinks{}}), DB: pinger{}})
+	r := chi.NewRouter()
+	h.Mount(r)
+	if rr := do(r, "GET", "/readyz"); rr.Code != http.StatusOK {
+		t.Fatalf("ready = %d", rr.Code)
+	}
+	h.Drain()
+	if rr := do(r, "GET", "/readyz"); rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("draining: ready = %d, want 503", rr.Code)
+	}
+
+	down := New(Deps{Resolver: h.deps.Resolver, DB: pinger{err: errors.New("down")}})
+	r = chi.NewRouter()
+	down.Mount(r)
+	if rr := do(r, "GET", "/readyz"); rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("database down: ready = %d, want 503", rr.Code)
+	}
+}

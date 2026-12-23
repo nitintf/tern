@@ -95,17 +95,33 @@ type Redirect struct {
 	Redis       Redis
 	Kafka       Kafka
 	ClicksTopic string `env:"TERN_KAFKA_CLICKS_TOPIC" envDefault:"tern.clicks"`
+
+	// HomeURL is where / redirects, such as the web app. Empty: / is a 404.
+	HomeURL string `env:"TERN_REDIRECT_HOME_URL"`
+	// CacheSize is how many lookups each instance keeps in memory. 0
+	// turns the memory cache off, to measure the layers behind it.
+	CacheSize int `env:"TERN_REDIRECT_CACHE_SIZE" envDefault:"100000"`
+	// UseRedis false skips Redis and reads Postgres on every memory miss,
+	// to measure what Redis saves.
+	UseRedis bool `env:"TERN_REDIRECT_USE_REDIS" envDefault:"true"`
 }
 
 // Validate reports every problem with the Redirect config at once.
 func (c Redirect) Validate() error {
-	return errors.Join(
+	errs := []error{
 		c.validateCommon(),
 		c.HTTP.validate("TERN_REDIRECT_"),
 		c.Replica.validate("TERN_PG_REPLICA_"),
 		c.Redis.validate(),
 		c.Kafka.validate(),
-	)
+	}
+	if c.HomeURL != "" {
+		errs = append(errs, validateURL("TERN_REDIRECT_HOME_URL", c.HomeURL, "http", "https"))
+	}
+	if c.CacheSize < 0 {
+		errs = append(errs, errors.New("TERN_REDIRECT_CACHE_SIZE must not be negative"))
+	}
+	return errors.Join(errs...)
 }
 
 // Worker is the config for cmd/worker.
