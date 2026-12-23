@@ -105,6 +105,7 @@ tern/
 ├── cmd/                      # one folder per binary: api, redirect, worker
 ├── internal/                 # code only this module can import
 │   ├── api/                  # links API handlers
+│   ├── auth/                 # accounts, passwords, OAuth login, sessions
 │   ├── config/               # env loading and validation, one struct per binary
 │   ├── httpx/                # chi router and shared middleware: request IDs, logs, rate limits
 │   ├── idempotency/          # Idempotency-Key support for safe retries
@@ -139,9 +140,10 @@ Next:
 
 - [x] ID block allocator: one `nextval` per 1,000 links
 - [x] `api` binary: create, read and disable links, with rate limits, idempotency keys and graceful shutdown
-- [x] `worker` binary, first jobs: outbox cleanup with Debezium status, expired idempotency keys
+- [x] `worker` binary, jobs on gocron: outbox cleanup with Debezium status, expired idempotency keys
+- [x] User accounts: email and password (Argon2id), Google and GitHub login (goth), server-side sessions in Postgres (scs)
 - [ ] `redirect` binary: in-process cache, Redis, singleflight
-- [ ] Authentication: API keys, then user accounts
+- [ ] API keys for programs, and linking a provider to an existing account
 - [ ] `worker` consumers: cache purges, URL rescans
 - [ ] Click events into ClickHouse
 - [ ] Load tests, metrics and tracing
