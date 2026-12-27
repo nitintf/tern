@@ -99,30 +99,42 @@ func (s *Store) GetLinkByCode(ctx context.Context, code string) (link.Link, erro
 // link and must be built before the write, then one statement that
 // updates the link and writes the event together.
 func (s *Store) DisableLink(ctx context.Context, code string, ownerID int64, now time.Time) (link.Link, error) {
+	return s.disable(ctx, code, now, link.ReasonOwner, func(l link.Link) bool { return l.OwnerID == ownerID })
+}
+
+// BlockLink disables the link with code because its destination is
+// unsafe, whoever owns it, and saves its link.disabled event. Like
+// DisableLink, it changes nothing when the link is already off.
+func (s *Store) BlockLink(ctx context.Context, code string, reason link.Reason, now time.Time) (link.Link, error) {
+	return s.disable(ctx, code, now, reason, func(link.Link) bool { return true })
+}
+
+func (s *Store) disable(ctx context.Context, code string, now time.Time, reason link.Reason, allowed func(link.Link) bool) (link.Link, error) {
 	q := db.New(s.primary)
 	l, err := getLink(ctx, q, code)
 	if err != nil {
 		return link.Link{}, err
 	}
-	if l.OwnerID != ownerID {
+	if !allowed(l) {
 		return link.Link{}, store.ErrNotFound
 	}
 	if l.DisabledAt != nil {
 		return l, nil // already off: nothing to write
 	}
 
-	l.Disable(now)
+	l.Disable(now, reason)
 	l = normalize(l)
 	payload, err := events.LinkDisabled(l)
 	if err != nil {
 		return link.Link{}, fmt.Errorf("postgres: disable link: %w", err)
 	}
 	row, err := q.DisableLink(ctx, db.DisableLinkParams{
-		Code:          code,
-		DisabledAt:    *l.DisabledAt,
-		AggregateType: events.AggregateLink,
-		EventType:     events.TypeLinkDisabled,
-		Payload:       payload,
+		Code:           code,
+		DisabledAt:     *l.DisabledAt,
+		DisabledReason: string(reason),
+		AggregateType:  events.AggregateLink,
+		EventType:      events.TypeLinkDisabled,
+		Payload:        payload,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Another request disabled it between the read and the write. Its
@@ -166,15 +178,72 @@ func roundPtr(t *time.Time) *time.Time {
 // toLink converts a generated row into the domain type.
 func toLink(r db.Link) link.Link {
 	return link.Link{
-		ID:         uint64(r.ID), // the id_range constraint keeps it positive
-		Code:       r.Code,
-		Custom:     r.Custom,
-		URL:        r.URL,
-		CreatedAt:  r.CreatedAt.UTC(),
-		ExpiresAt:  utcPtr(r.ExpiresAt),
-		DisabledAt: utcPtr(r.DisabledAt),
-		OwnerID:    ownerFromDB(r.OwnerID),
+		ID:             uint64(r.ID), // the id_range constraint keeps it positive
+		Code:           r.Code,
+		Custom:         r.Custom,
+		URL:            r.URL,
+		CreatedAt:      r.CreatedAt.UTC(),
+		ExpiresAt:      utcPtr(r.ExpiresAt),
+		DisabledAt:     utcPtr(r.DisabledAt),
+		OwnerID:        ownerFromDB(r.OwnerID),
+		DisabledReason: reasonFromDB(r.DisabledAt, r.DisabledReason),
 	}
+}
+
+// reasonFromDB reads disabled_reason. A link disabled with no reason was
+// disabled by its owner, through a release from before reasons existed.
+func reasonFromDB(disabledAt *time.Time, reason *string) link.Reason {
+	switch {
+	case disabledAt == nil:
+		return ""
+	case reason == nil:
+		return link.ReasonOwner
+	default:
+		return link.Reason(*reason)
+	}
+}
+
+// LinksToCheck returns up to limit links due for a URL safety check: the
+// ones never checked by the worker, then those last checked before
+// checkedBefore, oldest first. Expired links are included until
+// ForgetLinkChecks removes them.
+func (s *Store) LinksToCheck(ctx context.Context, checkedBefore time.Time, limit int) ([]link.Link, error) {
+	rows, err := db.New(s.primary).LinksToCheck(ctx, db.LinksToCheckParams{
+		CheckedBefore: checkedBefore,
+		RowLimit:      int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgres: links to check: %w", err)
+	}
+	links := make([]link.Link, len(rows))
+	for i, r := range rows {
+		links[i] = link.Link{ID: uint64(r.ID), Code: r.Code, URL: r.URL, ExpiresAt: utcPtr(r.ExpiresAt)}
+	}
+	return links, nil
+}
+
+// MarkLinksChecked records that the links with ids were found safe at.
+func (s *Store) MarkLinksChecked(ctx context.Context, ids []uint64, at time.Time) error {
+	if err := db.New(s.primary).MarkLinksChecked(ctx, db.MarkLinksCheckedParams{CheckedAt: at, Ids: toInt64s(ids)}); err != nil {
+		return fmt.Errorf("postgres: mark links checked: %w", err)
+	}
+	return nil
+}
+
+// ForgetLinkChecks stops rescanning the links with ids.
+func (s *Store) ForgetLinkChecks(ctx context.Context, ids []uint64) error {
+	if err := db.New(s.primary).ForgetLinkChecks(ctx, toInt64s(ids)); err != nil {
+		return fmt.Errorf("postgres: forget link checks: %w", err)
+	}
+	return nil
+}
+
+func toInt64s(ids []uint64) []int64 {
+	out := make([]int64, len(ids))
+	for i, id := range ids {
+		out[i] = int64(id) // IDs are below 2^40
+	}
+	return out
 }
 
 // ListLinks returns up to limit links owned by ownerID, newest first,

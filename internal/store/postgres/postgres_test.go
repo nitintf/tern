@@ -47,6 +47,20 @@ func openStore(t *testing.T) (*Store, *pgxpool.Pool) {
 		primary.Close()
 		replica.Close()
 	})
+
+	// Delete the users this test made with uniqueEmail, once it is done.
+	// Tests run one at a time, so these are all its own.
+	var start time.Time
+	if err := primary.QueryRow(ctx, "SELECT now()").Scan(&start); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, err := primary.Exec(context.Background(),
+			`DELETE FROM users WHERE created_at >= $1 AND email ~ '^[a-z2-7]{26}@example\.com$'`, start)
+		if err != nil {
+			t.Errorf("deleting test users: %v", err)
+		}
+	})
 	return New(primary, replica), primary
 }
 
@@ -298,5 +312,77 @@ func TestReplicationSlotStatusMissingSlot(t *testing.T) {
 	s, _ := openStore(t)
 	if _, err := s.ReplicationSlotStatus(context.Background(), "no-such-slot"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestBlockLinkAndRescanQueue(t *testing.T) {
+	s, pool := openStore(t)
+	ctx := context.Background()
+	owner := newUser(t, s)
+	keep, block := newLink(t, s, pool), newLink(t, s, pool)
+	for _, l := range []*link.Link{&keep, &block} {
+		l.OwnerID = owner.ID
+		if _, err := s.CreateLink(ctx, *l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due := func() map[uint64]bool {
+		t.Helper()
+		links, err := s.LinksToCheck(ctx, time.Now(), 100_000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := map[uint64]bool{}
+		for _, l := range links {
+			ids[l.ID] = true
+		}
+		return ids
+	}
+
+	// New links are due at once: the worker checks them soon after the API.
+	if d := due(); !d[keep.ID] || !d[block.ID] {
+		t.Fatalf("new links not due for a check: %v", d)
+	}
+
+	// Checked links wait until RecheckAfter has passed.
+	checked := time.Now()
+	if err := s.MarkLinksChecked(ctx, []uint64{keep.ID}, checked); err != nil {
+		t.Fatal(err)
+	}
+	if links, err := s.LinksToCheck(ctx, checked.Add(-time.Hour), 100_000); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, l := range links {
+			if l.ID == keep.ID {
+				t.Fatal("a link checked just now is due again")
+			}
+		}
+	}
+
+	// Blocking disables the link whoever owns it, with the reason, and
+	// takes it off the queue.
+	got, err := s.BlockLink(ctx, block.Code, link.ReasonPhishing, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DisabledAt == nil || got.DisabledReason != link.ReasonPhishing {
+		t.Fatalf("BlockLink returned %+v", got)
+	}
+	var saved string
+	if err := pool.QueryRow(ctx, "SELECT disabled_reason FROM links WHERE id = $1", block.ID).Scan(&saved); err != nil || saved != "phishing" {
+		t.Fatalf("disabled_reason = %q, %v; want phishing", saved, err)
+	}
+	if due()[block.ID] {
+		t.Error("a blocked link is still due for checks")
+	}
+
+	// Owner-disabled links carry their reason too.
+	off, err := s.DisableLink(ctx, keep.Code, owner.ID, time.Now())
+	if err != nil || off.DisabledReason != link.ReasonOwner {
+		t.Fatalf("DisableLink: %+v, %v", off, err)
+	}
+
+	if err := s.ForgetLinkChecks(ctx, []uint64{keep.ID}); err != nil {
+		t.Fatal(err)
 	}
 }

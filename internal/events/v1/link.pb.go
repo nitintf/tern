@@ -225,9 +225,14 @@ type Link struct {
 	// Unset while the link is active.
 	DisabledAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=disabled_at,json=disabledAt,proto3" json:"disabled_at,omitempty"`
 	// The user who created the link. 0 when it has no owner.
-	OwnerId       int64 `protobuf:"varint,8,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OwnerId int64 `protobuf:"varint,8,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	// Why the link was disabled: "owner" when its owner turned it off, or
+	// "malware", "phishing" or "unwanted_software" when Tern blocked it
+	// because Google Safe Browsing lists the destination. Empty while the
+	// link is active.
+	DisabledReason string `protobuf:"bytes,9,opt,name=disabled_reason,json=disabledReason,proto3" json:"disabled_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Link) Reset() {
@@ -316,6 +321,13 @@ func (x *Link) GetOwnerId() int64 {
 	return 0
 }
 
+func (x *Link) GetDisabledReason() string {
+	if x != nil {
+		return x.DisabledReason
+	}
+	return ""
+}
+
 var File_events_v1_link_proto protoreflect.FileDescriptor
 
 const file_events_v1_link_proto_rawDesc = "" +
@@ -328,7 +340,7 @@ const file_events_v1_link_proto_rawDesc = "" +
 	"\vLinkCreated\x12#\n" +
 	"\x04link\x18\x01 \x01(\v2\x0f.events.v1.LinkR\x04link\"3\n" +
 	"\fLinkDisabled\x12#\n" +
-	"\x04link\x18\x01 \x01(\v2\x0f.events.v1.LinkR\x04link\"\xa2\x02\n" +
+	"\x04link\x18\x01 \x01(\v2\x0f.events.v1.LinkR\x04link\"\xcb\x02\n" +
 	"\x04Link\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x16\n" +
@@ -340,7 +352,8 @@ const file_events_v1_link_proto_rawDesc = "" +
 	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12;\n" +
 	"\vdisabled_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"disabledAt\x12\x19\n" +
-	"\bowner_id\x18\b \x01(\x03R\aownerIdB5Z3github.com/nitintf/tern/internal/events/v1;eventsv1b\x06proto3"
+	"\bowner_id\x18\b \x01(\x03R\aownerId\x12'\n" +
+	"\x0fdisabled_reason\x18\t \x01(\tR\x0edisabledReasonB5Z3github.com/nitintf/tern/internal/events/v1;eventsv1b\x06proto3"
 
 var (
 	file_events_v1_link_proto_rawDescOnce sync.Once

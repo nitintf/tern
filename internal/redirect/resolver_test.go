@@ -313,6 +313,7 @@ func TestEncodeDecode(t *testing.T) {
 		{},
 		{Found: true, URL: "https://example.com/"},
 		{Found: true, URL: "https://example.com/", ExpiresAt: exp, Disabled: true, LinkID: 9, OwnerID: 3},
+		{Found: true, URL: "https://example.com/", Disabled: true, Blocked: true},
 	} {
 		b, err := encode(l)
 		if err != nil {

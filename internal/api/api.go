@@ -21,6 +21,7 @@ import (
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/idempotency"
 	"github.com/nitintf/tern/internal/link"
+	"github.com/nitintf/tern/internal/safety"
 	"github.com/nitintf/tern/internal/store"
 )
 
@@ -63,6 +64,11 @@ type Deps struct {
 	// Idempotency stores Idempotency-Key responses for POST /links. Nil
 	// turns idempotency keys off.
 	Idempotency idempotency.Store
+
+	// Safety checks each new link's URL against Google Safe Browsing and
+	// refuses unsafe ones. Nil skips the check; the worker's rescan still
+	// catches unsafe links within a minute or so.
+	Safety safety.Checker
 
 	// Stats serves GET /stats and GET /links/{code}/stats. Nil: those
 	// routes do not exist, and the dashboard says stats aren't recorded.

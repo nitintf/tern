@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/nitintf/tern/internal/auth"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/link"
+	"github.com/nitintf/tern/internal/safety"
 	"github.com/nitintf/tern/internal/store"
 )
 
@@ -36,18 +38,22 @@ type linkResponse struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	DisabledAt *time.Time `json:"disabled_at,omitempty"`
+	// Why the link is disabled: "owner", or the reason Tern blocked it
+	// ("malware", "phishing", "unwanted_software").
+	DisabledReason link.Reason `json:"disabled_reason,omitempty"`
 }
 
 func (h *Handler) toResponse(l link.Link) linkResponse {
 	return linkResponse{
-		Code:       l.Code,
-		ShortURL:   h.PublicURL.JoinPath(l.Code).String(),
-		URL:        l.URL,
-		Custom:     l.Custom,
-		Status:     l.Status(h.Now()).String(),
-		CreatedAt:  l.CreatedAt,
-		ExpiresAt:  l.ExpiresAt,
-		DisabledAt: l.DisabledAt,
+		Code:           l.Code,
+		ShortURL:       h.PublicURL.JoinPath(l.Code).String(),
+		URL:            l.URL,
+		Custom:         l.Custom,
+		Status:         l.Status(h.Now()).String(),
+		CreatedAt:      l.CreatedAt,
+		ExpiresAt:      l.ExpiresAt,
+		DisabledAt:     l.DisabledAt,
+		DisabledReason: l.DisabledReason,
 	}
 }
 
@@ -80,6 +86,10 @@ func (h *Handler) createLink(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_expiry", err.Error())
 			return
 		}
+	}
+
+	if !h.safe(w, r, dest) {
+		return
 	}
 
 	// Every link gets an ID, custom ones too: it is the primary key.
@@ -164,6 +174,50 @@ func (h *Handler) disableLink(w http.ResponseWriter, r *http.Request) {
 	}
 	httplog.SetAttrs(r.Context(), linkAttrs(l)...)
 	httpx.WriteJSON(w, http.StatusOK, h.toResponse(l))
+}
+
+// safeCheckTimeout bounds the Safe Browsing call when creating a link.
+// It usually answers in under 100ms.
+const safeCheckTimeout = 2 * time.Second
+
+// safe checks dest against Safe Browsing, and answers 422 and returns
+// false when it is listed. When Safe Browsing can't be reached the link
+// is created anyway, unchecked: refusing every link while Google is down
+// would be worse, and the worker checks links it has not checked yet
+// within a minute.
+func (h *Handler) safe(w http.ResponseWriter, r *http.Request, dest string) bool {
+	if h.Safety == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), safeCheckTimeout)
+	defer cancel()
+	reason, err := safety.CheckOne(ctx, h.Safety, dest)
+	if err != nil {
+		h.Log.WarnContext(r.Context(), "safe browsing check failed; creating the link unchecked", "err", err)
+		httplog.SetAttrs(r.Context(), slog.Bool("link.unchecked", true))
+		return true
+	}
+	if reason == "" {
+		return true
+	}
+	httplog.SetAttrs(r.Context(), slog.String("link.blocked", string(reason)), slog.String("link.host", hostOf(dest)))
+	httpx.WriteError(w, http.StatusUnprocessableEntity, "unsafe_url",
+		"Google Safe Browsing lists this URL as "+describe(reason)+", so it can't be shortened")
+	return false
+}
+
+// describe names a block reason for people.
+func describe(r link.Reason) string {
+	switch r {
+	case link.ReasonPhishing:
+		return "phishing"
+	case link.ReasonMalware:
+		return "malware"
+	case link.ReasonUnwanted:
+		return "unwanted software"
+	default:
+		return "unsafe"
+	}
 }
 
 func (h *Handler) notFound(w http.ResponseWriter) {

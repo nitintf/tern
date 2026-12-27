@@ -75,6 +75,13 @@ type API struct {
 
 	// ClickHouse serves GET /stats. Empty: no stats routes.
 	ClickHouse ClickHouse
+
+	// SafeBrowsingAPIKey turns on the Safe Browsing check of new links.
+	// Required in production.
+	SafeBrowsingAPIKey Secret `env:"TERN_SAFE_BROWSING_API_KEY"`
+	// SafeBrowsingEndpoint replaces Google's Lookup API address, to test
+	// against a fake. Empty: Google.
+	SafeBrowsingEndpoint string `env:"TERN_SAFE_BROWSING_ENDPOINT"`
 }
 
 // Validate reports every problem with the API config at once.
@@ -87,7 +94,25 @@ func (c API) Validate() error {
 		c.Auth.validate(c.Env),
 		c.Email.validate(c.Env),
 		c.ClickHouse.validate(false),
+		requireInProduction(c.Common, "TERN_SAFE_BROWSING_API_KEY", c.SafeBrowsingAPIKey),
+		optionalURL("TERN_SAFE_BROWSING_ENDPOINT", c.SafeBrowsingEndpoint),
 	)
+}
+
+// optionalURL checks u as an http or https URL, if it is set.
+func optionalURL(name, u string) error {
+	if u == "" {
+		return nil
+	}
+	return validateURL(name, u, "http", "https")
+}
+
+// requireInProduction fails when value is empty in production.
+func requireInProduction(c Common, name string, value Secret) error {
+	if c.IsProduction() && value == "" {
+		return fmt.Errorf("%s is required in production", name)
+	}
+	return nil
 }
 
 // Redirect is the config for cmd/redirect. It reads from the replica and
@@ -145,16 +170,26 @@ func (c Redirect) Validate() error {
 // Worker is the config for cmd/worker.
 type Worker struct {
 	Common
-	HealthAddr         string   `env:"TERN_WORKER_HEALTH_ADDR" envDefault:":8092"`
-	Primary            Postgres `envPrefix:"TERN_PG_PRIMARY_"`
-	Redis              Redis
-	Kafka              Kafka
-	ClickHouse         ClickHouse
-	LinksTopic         string   `env:"TERN_KAFKA_LINKS_TOPIC" envDefault:"tern.link"`
-	ClicksTopic        string   `env:"TERN_KAFKA_CLICKS_TOPIC" envDefault:"tern.clicks"`
-	GroupID            string   `env:"TERN_KAFKA_GROUP_ID" envDefault:"tern-worker"`
-	EdgePurgeURLs      []string `env:"TERN_EDGE_PURGE_URLS"`
-	SafeBrowsingAPIKey Secret   `env:"TERN_SAFE_BROWSING_API_KEY"`
+	HealthAddr    string   `env:"TERN_WORKER_HEALTH_ADDR" envDefault:":8092"`
+	Primary       Postgres `envPrefix:"TERN_PG_PRIMARY_"`
+	Redis         Redis
+	Kafka         Kafka
+	ClickHouse    ClickHouse
+	LinksTopic    string   `env:"TERN_KAFKA_LINKS_TOPIC" envDefault:"tern.link"`
+	ClicksTopic   string   `env:"TERN_KAFKA_CLICKS_TOPIC" envDefault:"tern.clicks"`
+	GroupID       string   `env:"TERN_KAFKA_GROUP_ID" envDefault:"tern-worker"`
+	EdgePurgeURLs []string `env:"TERN_EDGE_PURGE_URLS"`
+	// SafeBrowsingAPIKey turns on the daily rescan of active links.
+	// Required in production.
+	SafeBrowsingAPIKey Secret `env:"TERN_SAFE_BROWSING_API_KEY"`
+	// SafeBrowsingEndpoint replaces Google's Lookup API address, to test
+	// against a fake. Empty: Google.
+	SafeBrowsingEndpoint string `env:"TERN_SAFE_BROWSING_ENDPOINT"`
+	// SafetyScanInterval is how often the rescan job checks a batch of
+	// up to 500 links: one Safe Browsing request.
+	SafetyScanInterval time.Duration `env:"TERN_SAFETY_SCAN_INTERVAL" envDefault:"1m"`
+	// SafetyRecheckAfter is how long a URL found safe goes unchecked.
+	SafetyRecheckAfter time.Duration `env:"TERN_SAFETY_RECHECK_AFTER" envDefault:"24h"`
 
 	// OutboxRetention is how long outbox rows are kept after they are
 	// written. Debezium does not need them; they help debugging.
@@ -181,8 +216,11 @@ func (c Worker) Validate() error {
 	if c.OutboxRetention <= 0 || c.OutboxCleanupInterval <= 0 {
 		errs = append(errs, errors.New("TERN_OUTBOX_RETENTION and TERN_OUTBOX_CLEANUP_INTERVAL must be greater than 0"))
 	}
-	if c.IsProduction() && c.SafeBrowsingAPIKey == "" {
-		errs = append(errs, errors.New("TERN_SAFE_BROWSING_API_KEY is required in production"))
+	if c.SafetyScanInterval <= 0 || c.SafetyRecheckAfter <= 0 {
+		errs = append(errs, errors.New("TERN_SAFETY_SCAN_INTERVAL and TERN_SAFETY_RECHECK_AFTER must be greater than 0"))
 	}
+	errs = append(errs,
+		requireInProduction(c.Common, "TERN_SAFE_BROWSING_API_KEY", c.SafeBrowsingAPIKey),
+		optionalURL("TERN_SAFE_BROWSING_ENDPOINT", c.SafeBrowsingEndpoint))
 	return errors.Join(errs...)
 }

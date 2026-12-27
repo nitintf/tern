@@ -56,13 +56,13 @@ func TestStatusString(t *testing.T) {
 
 func TestDisableAndEnable(t *testing.T) {
 	var l Link
-	l.Disable(now)
+	l.Disable(now, ReasonOwner)
 	if l.DisabledAt == nil || !l.DisabledAt.Equal(now) {
 		t.Fatalf("DisabledAt = %v, want %v", l.DisabledAt, now)
 	}
 
 	// Disabling again keeps the first time.
-	l.Disable(now.Add(time.Hour))
+	l.Disable(now.Add(time.Hour), ReasonOwner)
 	if !l.DisabledAt.Equal(now) {
 		t.Errorf("second Disable changed DisabledAt to %v", l.DisabledAt)
 	}
@@ -76,7 +76,7 @@ func TestDisableAndEnable(t *testing.T) {
 func TestDisableStoresUTC(t *testing.T) {
 	india := time.FixedZone("IST", 5*60*60+30*60)
 	var l Link
-	l.Disable(now.In(india))
+	l.Disable(now.In(india), ReasonOwner)
 	if l.DisabledAt.Location() != time.UTC {
 		t.Errorf("DisabledAt location = %v, want UTC", l.DisabledAt.Location())
 	}

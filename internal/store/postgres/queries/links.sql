@@ -19,16 +19,20 @@ WHERE seqrelid = 'link_code_seq'::regclass;
 WITH created AS (
     INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id)
     VALUES (@id, @code, @custom, @url, @created_at, sqlc.narg(expires_at), sqlc.narg(owner_id))
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT @aggregate_type::text, created.code, @event_type::text, @payload::bytea
     FROM created
+), watched AS (
+    -- The worker checks the URL again soon, then once a day.
+    INSERT INTO link_checks (link_id)
+    SELECT created.id FROM created
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM created;
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason FROM created;
 
 -- name: GetLinkByCode :one
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
 FROM links
 WHERE code = @code;
 
@@ -36,21 +40,24 @@ WHERE code = @code;
 -- Disables a link and saves its link.disabled event. Only a link that is
 -- not disabled yet changes, so the first time is kept and the event is
 -- written once. No row back means nothing changed, and no event either.
+-- A disabled link is no longer rescanned.
 WITH disabled AS (
     UPDATE links
-    SET disabled_at = @disabled_at::timestamptz
+    SET disabled_at = @disabled_at::timestamptz, disabled_reason = @disabled_reason::text
     WHERE code = @code AND disabled_at IS NULL
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT @aggregate_type::text, disabled.code, @event_type::text, @payload::bytea
     FROM disabled
+), unwatched AS (
+    DELETE FROM link_checks USING disabled WHERE link_checks.link_id = disabled.id
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id FROM disabled;
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason FROM disabled;
 
 -- name: ListLinksByOwner :many
 -- The first page of a user's links, newest first.
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
 FROM links
 WHERE owner_id = @owner_id
 ORDER BY created_at DESC, id DESC
@@ -60,9 +67,29 @@ LIMIT @row_limit;
 -- The page after a cursor: links older than the last one seen. Two
 -- queries instead of one with an optional cursor, so each has one plan
 -- that uses links_owner_created_idx.
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
 FROM links
 WHERE owner_id = @owner_id
   AND (created_at, id) < (@before_created_at::timestamptz, @before_id::bigint)
 ORDER BY created_at DESC, id DESC
 LIMIT @row_limit;
+
+-- name: LinksToCheck :many
+-- The links whose URLs are due for a Safe Browsing check: never checked
+-- by the worker first, then the least recently checked. Disabled links
+-- have no link_checks row. Expired ones still do, until the caller
+-- forgets them.
+SELECT l.id, l.code, l.url, l.expires_at
+FROM link_checks c
+JOIN links l ON l.id = c.link_id
+WHERE c.checked_at IS NULL OR c.checked_at < @checked_before::timestamptz
+ORDER BY c.checked_at NULLS FIRST, c.link_id
+LIMIT @row_limit;
+
+-- name: MarkLinksChecked :exec
+UPDATE link_checks SET checked_at = @checked_at::timestamptz
+WHERE link_id = ANY(@ids::bigint[]);
+
+-- name: ForgetLinkChecks :exec
+-- Stops rescanning links, for those that expired.
+DELETE FROM link_checks WHERE link_id = ANY(@ids::bigint[]);

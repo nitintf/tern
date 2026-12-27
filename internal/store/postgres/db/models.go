@@ -22,14 +22,20 @@ type IdempotencyKey struct {
 
 // One row per short link. Rules live in internal/link; these constraints are the last line of defence.
 type Link struct {
-	ID         int64
-	Code       string
-	Custom     bool
-	URL        string
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	DisabledAt *time.Time
-	OwnerID    *int64
+	ID             int64
+	Code           string
+	Custom         bool
+	URL            string
+	CreatedAt      time.Time
+	ExpiresAt      *time.Time
+	DisabledAt     *time.Time
+	OwnerID        *int64
+	DisabledReason *string
+}
+
+type LinkCheck struct {
+	LinkID    int64
+	CheckedAt *time.Time
 }
 
 type LoginToken struct {

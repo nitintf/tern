@@ -7,6 +7,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 	"github.com/nitintf/tern/internal/outbox"
 	"github.com/nitintf/tern/internal/purge"
 	"github.com/nitintf/tern/internal/redisx"
+	"github.com/nitintf/tern/internal/safety"
 	"github.com/nitintf/tern/internal/store/postgres"
 )
 
@@ -94,12 +96,26 @@ func run() error {
 		Retention: cfg.OutboxRetention,
 		Slot:      cfg.DebeziumSlot,
 	}
+	// The daily rescan of active links' URLs. It needs a Safe Browsing
+	// key; without one it doesn't run.
+	var rescan func(context.Context) error
+	if cfg.SafeBrowsingAPIKey != "" {
+		rescan = (&safety.Rescanner{
+			Store:        st,
+			Checker:      safety.NewSafeBrowsing(string(cfg.SafeBrowsingAPIKey), safety.WithEndpoint(cmp.Or(cfg.SafeBrowsingEndpoint, safety.DefaultEndpoint))),
+			Log:          log.With("job", "link-rescan"),
+			RecheckAfter: cfg.SafetyRecheckAfter,
+		}).RunOnce
+	} else {
+		log.Info("TERN_SAFE_BROWSING_API_KEY not set: links are not rescanned for malware or phishing")
+	}
 	jobs := []struct {
 		name  string
 		every time.Duration
 		run   func(context.Context) error
 	}{
 		{"outbox-cleanup", cfg.OutboxCleanupInterval, cleaner.RunOnce},
+		{"link-rescan", cfg.SafetyScanInterval, rescan},
 		{"idempotency-purge", time.Hour, func(ctx context.Context) error {
 			n, err := idempotency.Purge(ctx, st, time.Now())
 			if err == nil {
@@ -122,6 +138,9 @@ func run() error {
 		}},
 	}
 	for _, j := range jobs {
+		if j.run == nil {
+			continue
+		}
 		_, err := sched.NewJob(
 			gocron.DurationJob(j.every),
 			gocron.NewTask(j.run),
@@ -180,7 +199,7 @@ func run() error {
 
 	log.Info("started", "health_addr", cfg.HealthAddr, "env", cfg.Env,
 		"links_topic", cfg.LinksTopic, "clicks_topic", cfg.ClicksTopic, "edges", len(cfg.EdgePurgeURLs),
-		"outbox_retention", cfg.OutboxRetention, "outbox_cleanup_interval", cfg.OutboxCleanupInterval)
+		"outbox_retention", cfg.OutboxRetention, "outbox_cleanup_interval", cfg.OutboxCleanupInterval, "link_rescan", rescan != nil)
 
 	select {
 	case err := <-serveErr:

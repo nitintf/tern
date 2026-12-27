@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/nitintf/tern/internal/email"
 	"github.com/nitintf/tern/internal/httpx"
 	"github.com/nitintf/tern/internal/logging"
+	"github.com/nitintf/tern/internal/safety"
 	"github.com/nitintf/tern/internal/shortcode"
 	"github.com/nitintf/tern/internal/store/postgres"
 )
@@ -137,6 +139,15 @@ func run() error {
 		}
 	}
 
+	// Without a key, new links are not checked here; the worker's rescan
+	// is the only check, if it has a key.
+	var checker safety.Checker
+	if cfg.SafeBrowsingAPIKey != "" {
+		checker = safety.NewSafeBrowsing(string(cfg.SafeBrowsingAPIKey), safety.WithEndpoint(cmp.Or(cfg.SafeBrowsingEndpoint, safety.DefaultEndpoint)))
+	} else {
+		log.Info("TERN_SAFE_BROWSING_API_KEY not set: new links are not checked for malware or phishing")
+	}
+
 	h := api.New(api.Deps{
 		Store:           st,
 		IDs:             ids,
@@ -146,6 +157,7 @@ func run() error {
 		Sessions:        authSvc.Middleware,
 		Idempotency:     st,
 		Stats:           stats,
+		Safety:          checker,
 		CreateRateLimit: createRateLimit,
 	})
 	router := httpx.NewRouter(log, httpx.RouterOptions{

@@ -43,14 +43,15 @@ func LinkDisabled(l link.Link) ([]byte, error) {
 
 func toProto(l link.Link) *eventsv1.Link {
 	return &eventsv1.Link{
-		Id:         l.ID,
-		Code:       l.Code,
-		Custom:     l.Custom,
-		Url:        l.URL,
-		CreatedAt:  timestamppb.New(l.CreatedAt),
-		ExpiresAt:  optionalTime(l.ExpiresAt),
-		DisabledAt: optionalTime(l.DisabledAt),
-		OwnerId:    l.OwnerID,
+		Id:             l.ID,
+		Code:           l.Code,
+		Custom:         l.Custom,
+		Url:            l.URL,
+		CreatedAt:      timestamppb.New(l.CreatedAt),
+		ExpiresAt:      optionalTime(l.ExpiresAt),
+		DisabledAt:     optionalTime(l.DisabledAt),
+		OwnerId:        l.OwnerID,
+		DisabledReason: string(l.DisabledReason),
 	}
 }
 

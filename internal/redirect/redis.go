@@ -66,12 +66,13 @@ type stored struct {
 	URL      string `json:"u,omitempty"`
 	Expires  int64  `json:"e,omitempty"` // Unix milliseconds; 0 means never
 	Disabled bool   `json:"d,omitempty"`
+	Blocked  bool   `json:"b,omitempty"`
 	LinkID   uint64 `json:"i,omitempty"`
 	OwnerID  int64  `json:"o,omitempty"`
 }
 
 func encode(l Lookup) ([]byte, error) {
-	s := stored{Missing: !l.Found, URL: l.URL, Disabled: l.Disabled, LinkID: l.LinkID, OwnerID: l.OwnerID}
+	s := stored{Missing: !l.Found, URL: l.URL, Disabled: l.Disabled, Blocked: l.Blocked, LinkID: l.LinkID, OwnerID: l.OwnerID}
 	if !l.ExpiresAt.IsZero() {
 		s.Expires = l.ExpiresAt.UnixMilli()
 	}
@@ -83,7 +84,7 @@ func decode(b []byte) (Lookup, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return Lookup{}, err
 	}
-	l := Lookup{Found: !s.Missing, URL: s.URL, Disabled: s.Disabled, LinkID: s.LinkID, OwnerID: s.OwnerID}
+	l := Lookup{Found: !s.Missing, URL: s.URL, Disabled: s.Disabled, Blocked: s.Blocked, LinkID: s.LinkID, OwnerID: s.OwnerID}
 	if s.Expires != 0 {
 		l.ExpiresAt = time.UnixMilli(s.Expires).UTC()
 	}

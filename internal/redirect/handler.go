@@ -150,6 +150,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	now := h.deps.Now()
 	switch l.Status(now) {
 	case link.StatusDisabled:
+		if l.Blocked {
+			h.page(w, http.StatusGone, maxAgeGone, h.pages.blocked)
+			return
+		}
 		h.page(w, http.StatusGone, maxAgeGone, h.pages.disabled)
 	case link.StatusExpired:
 		h.page(w, http.StatusGone, maxAgeGone, h.pages.expired)
@@ -230,14 +234,16 @@ func validCode(code string) bool {
 // pages are the bodies of the answers that are not redirects, rendered
 // once at startup.
 type pages struct {
-	notFound, expired, disabled, unavailable []byte
+	notFound, expired, disabled, blocked, unavailable []byte
 }
 
 func newPages(homeURL string) pages {
 	return pages{
-		notFound:    renderPage(homeURL, "404", "This link doesn't exist", "Check the address for typos. Short links are case-sensitive."),
-		expired:     renderPage(homeURL, "410", "This link has expired", "Its owner set it to stop working after a while."),
-		disabled:    renderPage(homeURL, "410", "This link was turned off", "Its owner disabled it, or it was taken down for abuse."),
+		notFound: renderPage(homeURL, "404", "This link doesn't exist", "Check the address for typos. Short links are case-sensitive."),
+		expired:  renderPage(homeURL, "410", "This link has expired", "Its owner set it to stop working after a while."),
+		disabled: renderPage(homeURL, "410", "This link was turned off", "Its owner disabled it."),
+		// Says nothing of where it went: the point is that people don't go.
+		blocked:     renderPage(homeURL, "410", "This link was blocked", "Google Safe Browsing reports its destination as phishing or malware, so Tern no longer sends anyone there."),
 		unavailable: renderPage(homeURL, "503", "Something went wrong", "We couldn't look this link up just now. Try again in a few seconds."),
 	}
 }

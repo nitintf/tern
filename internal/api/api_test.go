@@ -73,7 +73,7 @@ func (f *fakeStore) DisableLink(_ context.Context, code string, ownerID int64, n
 	if !ok || l.OwnerID != ownerID {
 		return link.Link{}, store.ErrNotFound
 	}
-	l.Disable(now)
+	l.Disable(now, link.ReasonOwner)
 	f.links[code] = l
 	return l, nil
 }
@@ -134,13 +134,37 @@ type testServer struct {
 	store   *fakeStore
 	ids     *counterIDs
 	stats   *fakeStats
+	safety  *fakeChecker
 	logs    *bytes.Buffer
+}
+
+// fakeChecker stands in for Safe Browsing: it lists the URLs in unsafe,
+// or fails with err.
+type fakeChecker struct {
+	mu     sync.Mutex
+	unsafe map[string]link.Reason
+	err    error
+}
+
+func (c *fakeChecker) Check(_ context.Context, urls []string) (map[string]link.Reason, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return nil, c.err
+	}
+	out := map[string]link.Reason{}
+	for _, u := range urls {
+		if r, ok := c.unsafe[u]; ok {
+			out[u] = r
+		}
+	}
+	return out, nil
 }
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	public, _ := url.Parse("https://tern.example")
-	st, ids, stats := newFakeStore(), &counterIDs{}, &fakeStats{}
+	st, ids, stats, checker := newFakeStore(), &counterIDs{}, &fakeStats{}, &fakeChecker{}
 	logs := &bytes.Buffer{}
 	logger := logging.New(logs, true, slog.LevelDebug)
 	h := New(Deps{
@@ -151,11 +175,12 @@ func newTestServer(t *testing.T) *testServer {
 		Log:       logger,
 		Sessions:  fakeSessions,
 		Stats:     stats,
+		Safety:    checker,
 		Now:       func() time.Time { return testNow },
 	})
 	r := httpx.NewRouter(logger, httpx.RouterOptions{JSONLogs: true, Timeout: time.Second, MaxInFlight: 10})
 	h.Mount(r)
-	return &testServer{handler: r, store: st, ids: ids, stats: stats, logs: logs}
+	return &testServer{handler: r, store: st, ids: ids, stats: stats, safety: checker, logs: logs}
 }
 
 // testUserHeader names the user a test request is from. fakeSessions

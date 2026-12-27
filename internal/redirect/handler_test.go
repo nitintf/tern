@@ -48,7 +48,8 @@ func TestServe(t *testing.T) {
 		"abc1234":    {Code: "abc1234", URL: "https://example.com/a?b=c"},
 		"soon-gone":  {Code: "soon-gone", URL: "https://example.com/s", ExpiresAt: ptr(testNow.Add(20 * time.Second))},
 		"old-one":    {Code: "old-one", URL: "https://example.com/o", ExpiresAt: ptr(testNow.Add(-time.Hour))},
-		"turned-off": {Code: "turned-off", URL: "https://example.com/t", DisabledAt: ptr(testNow.Add(-time.Hour))},
+		"turned-off": {Code: "turned-off", URL: "https://example.com/t", DisabledAt: ptr(testNow.Add(-time.Hour)), DisabledReason: link.ReasonOwner},
+		"phish":      {Code: "phish", URL: "https://phish.example/t", DisabledAt: ptr(testNow.Add(-time.Hour)), DisabledReason: link.ReasonPhishing},
 	}}
 	srv := newTestServer(t, links, "")
 
@@ -63,6 +64,7 @@ func TestServe(t *testing.T) {
 		{"expiring soon", "GET", "/soon-gone", 302, "https://example.com/s", "public, max-age=20", ""},
 		{"expired", "GET", "/old-one", 410, "", "public, max-age=60", "expired"},
 		{"disabled", "GET", "/turned-off", 410, "", "public, max-age=60", "turned off"},
+		{"blocked", "GET", "/phish", 410, "", "public, max-age=60", "was blocked"},
 		{"unknown", "GET", "/nope123", 404, "", "public, max-age=10", "This link"},
 		{"case-sensitive", "GET", "/ABC1234", 404, "", "public, max-age=10", ""},
 		{"not a code", "GET", "/favicon.ico", 404, "", "public, max-age=10", ""},

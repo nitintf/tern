@@ -45,6 +45,9 @@ type Lookup struct {
 	ExpiresAt time.Time
 	// Disabled is true when the link was turned off.
 	Disabled bool
+	// Blocked is true when Tern disabled the link because its
+	// destination is unsafe. Disabled is true too.
+	Blocked bool
 	// LinkID and OwnerID go into click events.
 	LinkID  uint64
 	OwnerID int64
@@ -63,7 +66,10 @@ func (l Lookup) Status(now time.Time) link.Status {
 }
 
 func lookupOf(l link.Link) Lookup {
-	lk := Lookup{Found: true, URL: l.URL, Disabled: l.DisabledAt != nil, LinkID: l.ID, OwnerID: l.OwnerID}
+	lk := Lookup{
+		Found: true, URL: l.URL, LinkID: l.ID, OwnerID: l.OwnerID,
+		Disabled: l.DisabledAt != nil, Blocked: l.DisabledAt != nil && l.DisabledReason.Blocked(),
+	}
 	if l.ExpiresAt != nil {
 		lk.ExpiresAt = *l.ExpiresAt
 	}

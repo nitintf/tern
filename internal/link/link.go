@@ -48,9 +48,30 @@ type Link struct {
 	// it was flagged as malicious. Nil means it is enabled.
 	DisabledAt *time.Time
 
+	// DisabledReason says why the link is off. Empty while it is enabled.
+	DisabledReason Reason
+
 	// OwnerID is the ID of the user who created the link. 0 means no
 	// owner: links made before accounts existed.
 	OwnerID int64
+}
+
+// Reason is why a link was disabled.
+type Reason string
+
+// The reasons a link can be disabled for. Every reason but ReasonOwner
+// means Tern blocked the link because its destination is unsafe.
+const (
+	ReasonOwner    Reason = "owner"             // its owner turned it off
+	ReasonMalware  Reason = "malware"           // the destination serves malware
+	ReasonPhishing Reason = "phishing"          // the destination is a phishing page
+	ReasonUnwanted Reason = "unwanted_software" // the destination pushes unwanted software
+)
+
+// Blocked reports whether r means Tern took the link down, rather than
+// its owner.
+func (r Reason) Blocked() bool {
+	return r != "" && r != ReasonOwner
 }
 
 // Status says whether a link redirects.
@@ -95,19 +116,22 @@ func (l *Link) IsActive(now time.Time) bool {
 	return l.Status(now) == StatusActive
 }
 
-// Disable turns the link off. Disabling an already disabled link keeps
-// the original time, so the record shows when it first went off.
-func (l *Link) Disable(now time.Time) {
+// Disable turns the link off for reason. Disabling an already disabled
+// link keeps the original time and reason, so the record shows when and
+// why it first went off.
+func (l *Link) Disable(now time.Time, reason Reason) {
 	if l.DisabledAt != nil {
 		return
 	}
 	t := now.UTC()
 	l.DisabledAt = &t
+	l.DisabledReason = reason
 }
 
 // Enable turns a disabled link back on.
 func (l *Link) Enable() {
 	l.DisabledAt = nil
+	l.DisabledReason = ""
 }
 
 // SetExpiry makes the link stop working at time at, which must be after now.

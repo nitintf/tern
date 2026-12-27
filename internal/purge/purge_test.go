@@ -100,7 +100,7 @@ func TestHandlePurgesEveryLayerTwice(t *testing.T) {
 
 	l := link.Link{ID: 1, Code: "abc1234", URL: "https://example.com/", CreatedAt: time.Now()}
 	disabled := l
-	disabled.Disable(time.Now())
+	disabled.Disable(time.Now(), link.ReasonOwner)
 	recs := []*kgo.Record{
 		record(events.LinkCreated(l)),
 		record(events.LinkDisabled(disabled)), // same code: purged once per pass
