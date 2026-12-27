@@ -1,6 +1,7 @@
 import { ArrowDownUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { type StatusFilter, useLinksUIStore } from "../stores/links-ui-store";
 
 const FILTERS: StatusFilter[] = ["all", "active", "expired", "disabled"];
@@ -13,31 +14,26 @@ export function LinksFilterBar({ counts }: { counts: Record<StatusFilter, number
   const toggleSort = useLinksUIStore((s) => s.toggleSort);
 
   return (
-    <div className="flex items-stretch border-b text-sm uppercase">
-      <div role="group" aria-label={t("filters.label")} className="flex">
+    <div className="flex flex-wrap items-center gap-3 border-b px-8 py-4">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        value={status}
+        onValueChange={(v) => v && setStatus(v as StatusFilter)}
+        aria-label={t("filters.label")}
+      >
         {FILTERS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            aria-pressed={status === f}
-            onClick={() => setStatus(f)}
-            className={cn(
-              "flex h-12 items-center gap-2.5 border-r px-6 uppercase",
-              status === f ? "bg-graphite text-white" : "hover:bg-stone",
-            )}
-          >
+          <ToggleGroupItem key={f} value={f} className="h-10! gap-2.5 px-4! text-[13px]!">
             {t(`filters.${f}`)}
-            <span className={cn("font-mono text-xs", status === f ? "text-graphite-muted" : "text-ink-muted")}>
-              {counts[f]}
-            </span>
-          </button>
+            <span className="font-mono text-xs opacity-60">{counts[f]}</span>
+          </ToggleGroupItem>
         ))}
-      </div>
-      <button type="button" onClick={toggleSort} className="ml-auto flex items-center gap-2.5 border-l px-6 uppercase hover:bg-stone">
-        <ArrowDownUp className="size-4" aria-hidden="true" />
+      </ToggleGroup>
+      <Button variant="outline" size="sm" onClick={toggleSort} className="ml-auto">
+        <ArrowDownUp aria-hidden="true" />
         <span className="text-ink-muted">{t("sort.label")}</span>
         {t(`sort.${sort}`)}
-      </button>
+      </Button>
     </div>
   );
 }

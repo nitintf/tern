@@ -1,9 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
+import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Logo } from "@/components/brand/logo";
 import { logoutMutationOptions, useCurrentUser } from "@/features/auth";
-import { cn } from "@/lib/utils";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const NAV = [
   { to: "/overview", key: "overview" },
@@ -14,6 +23,11 @@ const NAV = [
 
 function initials(email: string) {
   return email.slice(0, 2).toUpperCase();
+}
+
+/** The part of an address before the @, which is what fits in the sidebar; the menu shows all of it. */
+function localPart(email: string) {
+  return email.split("@")[0] || email;
 }
 
 export function AppSidebar() {
@@ -43,24 +57,41 @@ export function AppSidebar() {
           </Link>
         ))}
       </nav>
-      <div className="mt-auto flex flex-col gap-3 border-t px-6 py-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-9 flex-none items-center justify-center bg-ink font-mono text-[13px] text-canvas">
-            {initials(user.email)}
-          </span>
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate text-sm">{user.email}</span>
-            <span className="text-xs uppercase text-ink-muted">{t("account.plan")}</span>
-          </span>
-        </div>
-        <button
-          type="button"
-          disabled={logout.isPending}
-          onClick={() => logout.mutate(undefined, { onSuccess: () => router.navigate({ to: "/login" }) })}
-          className={cn("label-caps flex h-11 items-center justify-center border text-[13px] hover:bg-stone")}
-        >
-          {t("actions.signOut")}
-        </button>
+      <div className="mt-auto border-t p-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex w-full min-w-0 items-center gap-3 p-2.5 text-left outline-none hover:bg-stone focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink data-[state=open]:bg-stone">
+            <Avatar className="size-9">
+              <AvatarFallback>{initials(user.email)}</AvatarFallback>
+            </Avatar>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm" title={user.email}>
+                {localPart(user.email)}
+              </span>
+              <span className="text-[11px] uppercase text-ink-muted">{t("account.plan")}</span>
+            </span>
+            <ChevronsUpDown className="size-4 flex-none text-ink-muted" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
+            <DropdownMenuLabel className="flex flex-col gap-0.5 px-4 py-3 font-normal">
+              <span className="text-[11px] uppercase text-ink-muted">{t("account.signedInAs")}</span>
+              <span className="truncate text-sm">{user.email}</span>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator className="m-0" />
+            <DropdownMenuItem asChild>
+              <Link to="/settings">
+                <Settings aria-hidden="true" />
+                {t("nav.settings")}
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={logout.isPending}
+              onSelect={() => logout.mutate(undefined, { onSuccess: () => router.navigate({ to: "/login" }) })}
+            >
+              <LogOut aria-hidden="true" />
+              {t("actions.signOut")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </aside>
   );

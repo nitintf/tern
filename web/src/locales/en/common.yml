@@ -18,6 +18,7 @@ actions:
   backToSite: Back to site
 account:
   plan: Tern Cloud
+  signedInAs: Signed in as
 errors:
   generic: Something went wrong on our side. Try again.
   network: Can't reach Tern. Check your connection and try again.
@@ -25,6 +26,10 @@ errors:
   notFoundTitle: Page not found
   notFoundBody: There's nothing at this address.
   goHome: Go to your links
+  crashKicker: Error
+  crashTitle: This page broke
+  crashBody: Something on it failed to load or show. Try again; if it keeps happening, reload the page.
+  tryAgain: Try again
 chart:
   sampleView: Show as
   chart: Chart

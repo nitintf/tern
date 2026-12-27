@@ -7,6 +7,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { errorMessage } from "@/lib/api-errors";
 import { type QuickCreateForm, quickCreateSchema } from "../utils/schemas";
 import { useCreateLink } from "./use-create-link";
+import { Button } from "@/components/ui/button";
 
 /** The empty dashboard: one field to make a first link, and three steps. */
 export function FirstLinkPanel({ name }: { name?: string }) {
@@ -49,14 +50,10 @@ export function FirstLinkPanel({ name }: { name?: string }) {
                           {...field}
                         />
                       </FormControl>
-                      <button
-                        type="submit"
-                        disabled={create.isPending}
-                        className="label-caps flex w-[200px] items-center justify-center gap-2.5 bg-coral text-ink hover:bg-[#d9482e]"
-                      >
+                      <Button type="submit" size="lg" disabled={create.isPending} className="h-16! w-[200px]">
                         {create.isPending ? t("create.pending") : t("firstRun.submit")}
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                      </button>
+                        <ArrowRight aria-hidden="true" />
+                      </Button>
                     </div>
                     <FormMessage className="text-[#ff9b85]" />
                   </FormItem>

@@ -114,17 +114,19 @@ export function CheckEmail({ email, redirect, onResend, onChangeEmail }: CheckEm
       </Form>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm text-ink-muted">
-        <button type="button" onClick={onChangeEmail} className="normal-case text-ink underline underline-offset-4">
+        <Button type="button" variant="link" size="sm" onClick={onChangeEmail} className="h-auto! px-0! text-ink">
           {t("check.changeEmail")}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="link"
+          size="sm"
           onClick={() => void resend()}
           disabled={wait > 0 || resending}
-          className="normal-case text-ink underline underline-offset-4 disabled:text-ink-muted disabled:no-underline"
+          className="h-auto! px-0! text-ink disabled:text-ink-muted disabled:no-underline"
         >
           {wait > 0 ? t("check.resendIn", { seconds: wait }) : t("check.resend")}
-        </button>
+        </Button>
       </div>
     </div>
   );
