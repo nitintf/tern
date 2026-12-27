@@ -120,6 +120,7 @@ tern/
 │   ├── purge/                # removes a changed link from Redis, memory and the CDN
 │   ├── redirect/             # the read path: cache layers, singleflight, GET /{code}
 │   ├── redisx/               # Redis Cluster client setup
+│   ├── safety/               # Google Safe Browsing client and the rescan job
 │   ├── shortcode/            # sequence numbers to 7-character codes, ID blocks
 │   ├── store/postgres/       # primary for writes, replica for reads
 │   │   ├── queries/          # hand-written SQL
@@ -155,12 +156,13 @@ Next:
 - [ ] API keys for programs
 - [x] `worker` consumer: cache purges on link changes (Redis, every redirect's memory, CDN edges), in under a second
 - [x] Click events: Kafka from `redirect`, ClickHouse via `worker`, stats in the API and dashboard
-- [ ] `worker` consumer: URL rescans
+- [x] URL safety: Safe Browsing check on create, daily rescans in `worker`, a blocked page and dashboard badge
 - [ ] Load tests, metrics and tracing
 
 ## Design notes
 
 - [Short codes](docs/short-codes.md): how codes are made unique without collisions
 - [The redirect path](docs/redirect.md): the cache layers, purging them, what happens when one fails, and load test numbers
+- [URL safety](docs/safety.md): refusing and blocking phishing and malware links, and getting a Safe Browsing key
 - [Analytics](docs/analytics.md): clicks from a redirect to the dashboard, unique visitors without storing IPs
 - [Local development](docs/local-development.md): every service in the local stack and how to experiment with it
