@@ -157,6 +157,8 @@ Next:
 - [x] `worker` consumer: cache purges on link changes (Redis, every redirect's memory, CDN edges), in under a second
 - [x] Click events: Kafka from `redirect`, ClickHouse via `worker`, stats in the API and dashboard
 - [x] URL safety: Safe Browsing check on create, daily rescans in `worker`, a blocked page and dashboard badge
+- [x] Analytics filters and periods: 24 hours to all time, local time zones, comparison with the period before, filter by any dimension, QR scans counted apart
+- [x] Device and country targeting: iOS, Android and per-country destinations
 - [ ] Load tests, metrics and tracing
 
 ## Design notes
@@ -164,5 +166,5 @@ Next:
 - [Short codes](docs/short-codes.md): how codes are made unique without collisions
 - [The redirect path](docs/redirect.md): the cache layers, purging them, what happens when one fails, and load test numbers
 - [URL safety](docs/safety.md): refusing and blocking phishing and malware links, and getting a Safe Browsing key
-- [Analytics](docs/analytics.md): clicks from a redirect to the dashboard, unique visitors without storing IPs
+- [Analytics](docs/analytics.md): clicks from a redirect to the dashboard, unique visitors without storing IPs, the stats API's filters
 - [Local development](docs/local-development.md): every service in the local stack and how to experiment with it

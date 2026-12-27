@@ -65,6 +65,14 @@ Each `GET` answered with a 302 publishes a click to the `tern.clicks` topic (`in
 
 Kafka is optional for this service: without `TERN_KAFKA_BROKERS` it redirects the same and records nothing. See [analytics.md](analytics.md) for the rest of the way.
 
+## Targeting
+
+A link can send some visitors elsewhere: an iOS URL, an Android URL, and up to 50 countries with their own URL (`internal/link/targets.go`). The order is iOS, then Android, then country, then the link's URL. Device wins over country because an app store link is the more specific answer: someone on an iPhone in Germany wants the App Store, not the German website. Every target URL goes through the same checks as the main one, Safe Browsing included, and the rescan covers them.
+
+Country comes from the CDN header (see [analytics.md](analytics.md)); without it, country targets never match.
+
+**The edge cache.** A plain link's 302 is cached by the CDN and Varnish, so most visits never reach this service. A targeted link can't be: the first visitor's answer would be served to everyone. Its 302 is sent with `Cache-Control: private, max-age=60`, which lets the browser keep it and tells shared caches not to. So targeted links cost one request to this service per visitor. Varying the cache on `User-Agent` would split it into thousands of copies, one per browser version, which is no cache at all.
+
 ## Load test
 
 ```bash
