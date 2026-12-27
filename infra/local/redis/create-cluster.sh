@@ -19,11 +19,10 @@ for n in $NODES; do
 done
 
 state() { redis-cli -h redis-1 -p 7001 cluster info | grep -q "cluster_state:ok"; }
-
-if state; then
-  echo "redis cluster already up"
-  exit 0
-fi
+# Healthy: the state is ok and every node is reachable. "ok" alone is
+# not enough: right after a restart a node reports ok from its saved
+# config until the node timeout (5s) shows the others are unreachable.
+healthy() { state && ! redis-cli -h redis-1 -p 7001 cluster nodes | grep -qE "fail|disconnected"; }
 
 known=$(redis-cli -h redis-1 -p 7001 cluster info | sed -n 's/^cluster_known_nodes:\([0-9]*\).*/\1/p')
 if [ "${known:-1}" -le 1 ]; then
@@ -31,7 +30,8 @@ if [ "${known:-1}" -le 1 ]; then
   exit 0
 fi
 
-echo "redis cluster exists but is down; re-introducing nodes at their current addresses"
+# Introduce every node to every other at its current address. Harmless
+# when the addresses haven't changed.
 all=""
 for n in $NODES $EXTRA; do
   ip=$(getent hosts "${n%:*}" | awk '{print $1}')
@@ -45,7 +45,7 @@ for a in $all; do
 done
 
 i=0
-until state; do
+until healthy; do
   i=$((i + 1))
   if [ "$i" -gt 30 ]; then
     echo "redis cluster still down after 30s" >&2
@@ -54,4 +54,4 @@ until state; do
   fi
   sleep 1
 done
-echo "redis cluster repaired"
+echo "redis cluster up"
