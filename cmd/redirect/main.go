@@ -127,11 +127,12 @@ func run() error {
 			_, _ = rand.Read(deps.VisitorKey)
 			log.Info("TERN_REDIRECT_VISITOR_KEY not set: unique visitor counts start over when this process restarts")
 		}
-		// The country header is only trustworthy when set by our CDN.
-		if cfg.CountryHeader != "" && len(cfg.HTTP.TrustedProxies) == 0 {
-			log.Warn("TERN_REDIRECT_COUNTRY_HEADER ignored: without TERN_REDIRECT_TRUSTED_PROXIES any client could set it")
+		// The location headers are only trustworthy when set by our CDN.
+		geo := cfg.CountryHeader != "" || cfg.CityHeader != "" || cfg.RegionHeader != ""
+		if geo && len(cfg.HTTP.TrustedProxies) == 0 {
+			log.Warn("TERN_REDIRECT_COUNTRY_HEADER, CITY_HEADER and REGION_HEADER ignored: without TERN_REDIRECT_TRUSTED_PROXIES any client could set them")
 		} else {
-			deps.CountryHeader = cfg.CountryHeader
+			deps.CountryHeader, deps.CityHeader, deps.RegionHeader = cfg.CountryHeader, cfg.CityHeader, cfg.RegionHeader
 		}
 	}
 	h := redirect.New(deps)

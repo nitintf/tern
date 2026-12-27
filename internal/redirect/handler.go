@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -57,7 +59,11 @@ type Deps struct {
 	// CountryHeader is the header the CDN puts the visitor's country in,
 	// such as CF-IPCountry. Empty: country is unknown.
 	CountryHeader string
-	Log           *slog.Logger
+	// CityHeader and RegionHeader name the visitor's city and region,
+	// such as CF-IPCity and CF-Region. Empty: unknown.
+	CityHeader   string
+	RegionHeader string
+	Log          *slog.Logger
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -163,37 +169,81 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		if !l.ExpiresAt.IsZero() {
 			maxAge = min(maxAge, l.ExpiresAt.Sub(now))
 		}
-		setMaxAge(w, maxAge)
-		// Location is the URL as saved: internal/link checked it when the
+		country := h.country(r)
+		dest := l.Targets.Pick(l.URL, r.UserAgent(), country)
+		if l.Targets.IsZero() {
+			setMaxAge(w, maxAge)
+		} else {
+			// The answer depends on the visitor's device and country. A
+			// shared cache would give the first visitor's answer to
+			// everyone, so only their own browser may keep it. Vary on
+			// User-Agent instead would split the edge cache per browser
+			// version and make it useless anyway.
+			setPrivateMaxAge(w, maxAge)
+		}
+		// Location is a URL as saved: internal/link checked it when the
 		// link was made, so it is an absolute http or https URL.
-		w.Header().Set("Location", l.URL)
+		w.Header().Set("Location", dest)
 		w.Header().Set("Referrer-Policy", "unsafe-url")
 		w.WriteHeader(http.StatusFound)
 		// HEAD is link checkers and previews, not people following a link.
 		if h.deps.Clicks != nil && r.Method == http.MethodGet {
-			h.recordClick(r, code, l, now)
+			h.recordClick(r, code, l, dest, country, now)
 		}
 	}
 }
 
-func (h *Handler) recordClick(r *http.Request, code string, l Lookup, now time.Time) {
+// country is the visitor's ISO country code from the CDN's header, or
+// empty. The router only trusts forwarded headers from trusted proxies,
+// and main ignores CountryHeader without them.
+func (h *Handler) country(r *http.Request) string {
+	if h.deps.CountryHeader == "" {
+		return ""
+	}
+	cc := strings.ToUpper(r.Header.Get(h.deps.CountryHeader))
+	if len(cc) != 2 || cc == "XX" || cc == "T1" { // Cloudflare: unknown, Tor
+		return ""
+	}
+	return cc
+}
+
+func (h *Handler) recordClick(r *http.Request, code string, l Lookup, dest, country string, now time.Time) {
 	ua := r.UserAgent()
 	c := clicks.Click{
-		ID:         uuid.Must(uuid.NewV7()),
-		OccurredAt: now,
-		Code:       code,
-		LinkID:     l.LinkID,
-		OwnerID:    l.OwnerID,
-		Referrer:   r.Referer(),
-		UserAgent:  ua,
-		Visitor:    clicks.Visitor(h.deps.VisitorKey, now, middleware.GetClientIP(r.Context()), ua),
+		ID:          uuid.Must(uuid.NewV7()),
+		OccurredAt:  now,
+		Code:        code,
+		LinkID:      l.LinkID,
+		OwnerID:     l.OwnerID,
+		Referrer:    r.Referer(),
+		UserAgent:   ua,
+		Visitor:     clicks.Visitor(h.deps.VisitorKey, now, middleware.GetClientIP(r.Context()), ua),
+		Country:     country,
+		Trigger:     clicks.TriggerLink,
+		Destination: dest,
 	}
-	if h.deps.CountryHeader != "" {
-		if cc := r.Header.Get(h.deps.CountryHeader); len(cc) == 2 {
-			c.Country = cc
-		}
+	if country != "" { // a city without its country is ambiguous: Springfield
+		c.City = place(r, h.deps.CityHeader)
+		c.Region = place(r, h.deps.RegionHeader)
+	}
+	// The QR codes the dashboard makes add ?qr=1 to the short link.
+	if r.URL.Query().Get("qr") == "1" {
+		c.Trigger = clicks.TriggerQR
 	}
 	h.deps.Clicks.Record(c)
+}
+
+// place reads a city or region header. Cloudflare sends names as UTF-8;
+// anything that isn't is dropped rather than stored garbled.
+func place(r *http.Request, header string) string {
+	if header == "" {
+		return ""
+	}
+	v := strings.TrimSpace(r.Header.Get(header))
+	if !utf8.ValidString(v) {
+		return ""
+	}
+	return v
 }
 
 // setMaxAge lets browsers and the CDN keep the answer for d; less than a
@@ -204,6 +254,15 @@ func setMaxAge(w http.ResponseWriter, d time.Duration) {
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(int(d/time.Second)))
+}
+
+// setPrivateMaxAge lets only the visitor's browser keep the answer.
+func setPrivateMaxAge(w http.ResponseWriter, d time.Duration) {
+	if d < time.Second {
+		w.Header().Set("Cache-Control", "no-store")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age="+strconv.Itoa(int(d/time.Second)))
 }
 
 func (h *Handler) page(w http.ResponseWriter, status int, maxAge time.Duration, body []byte) {

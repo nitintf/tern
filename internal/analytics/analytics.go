@@ -9,6 +9,7 @@
 package analytics
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"fmt"
@@ -50,10 +51,27 @@ func Open(ctx context.Context, url string) (driver.Conn, error) {
 
 // EnsureSchema creates the clicks table if it does not exist.
 func EnsureSchema(ctx context.Context, conn driver.Conn) error {
-	if err := conn.Exec(ctx, schema); err != nil {
-		return fmt.Errorf("clickhouse: create schema: %w", err)
+	// ClickHouse runs one statement per call.
+	// Comments first: they can contain semicolons.
+	for _, stmt := range strings.Split(stripComments(schema), ";") {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if err := conn.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("clickhouse: create schema: %w", err)
+		}
 	}
 	return nil
+}
+
+func stripComments(sql string) string {
+	var b strings.Builder
+	for line := range strings.Lines(sql) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+			b.WriteString(line)
+		}
+	}
+	return b.String()
 }
 
 // Row is a click as stored: the raw headers turned into the values the
@@ -129,7 +147,10 @@ func (w *Writer) Insert(ctx context.Context, rows []Row) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	batch, err := w.conn.PrepareBatch(ctx, "INSERT INTO clicks")
+	// Columns by name: a worker from before a column was added keeps
+	// inserting while a newer one runs EnsureSchema.
+	batch, err := w.conn.PrepareBatch(ctx, "INSERT INTO clicks (id, occurred_at, code, link_id, owner_id, "+
+		"referrer_host, country, device, browser, os, is_bot, visitor, trigger, destination, city, region)")
 	if err != nil {
 		return fmt.Errorf("clickhouse: prepare insert: %w", err)
 	}
@@ -140,6 +161,7 @@ func (w *Writer) Insert(ctx context.Context, rows []Row) error {
 		if err := batch.Append(
 			r.ID, r.OccurredAt.UTC(), r.Code, r.LinkID, r.OwnerID,
 			r.ReferrerHost, r.Country, r.Device, r.Browser, r.OS, r.IsBot, string(visitor),
+			cmp.Or(r.Trigger, clicks.TriggerLink), r.Destination, r.City, r.Region,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append: %w", err)
 		}

@@ -7,6 +7,7 @@
 package clicks
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -28,6 +29,7 @@ import (
 const (
 	maxUserAgent = 512
 	maxReferrer  = 1024
+	maxPlace     = 128
 )
 
 // Click is one redirect served.
@@ -41,20 +43,37 @@ type Click struct {
 	UserAgent  string
 	Country    string // ISO 3166-1 alpha-2, or empty
 	Visitor    []byte // from Visitor
+	// Trigger is TriggerQR for a QR code scan, TriggerLink otherwise.
+	Trigger string
+	// Destination is where the visitor was sent.
+	Destination string
+	// City and Region come from the CDN, like Country; empty if unknown.
+	City   string
+	Region string
 }
+
+// How a link was opened.
+const (
+	TriggerLink = "link"
+	TriggerQR   = "qr"
+)
 
 // Encode turns c into the tern.clicks message (contracts/events/v1/click.proto).
 func Encode(c Click) ([]byte, error) {
 	return proto.Marshal(&eventsv1.Click{
-		Id:         c.ID.String(),
-		OccurredAt: timestamppb.New(c.OccurredAt),
-		Code:       c.Code,
-		LinkId:     c.LinkID,
-		OwnerId:    c.OwnerID,
-		Referrer:   truncate(c.Referrer, maxReferrer),
-		UserAgent:  truncate(c.UserAgent, maxUserAgent),
-		Country:    c.Country,
-		Visitor:    c.Visitor,
+		Id:          c.ID.String(),
+		OccurredAt:  timestamppb.New(c.OccurredAt),
+		Code:        c.Code,
+		LinkId:      c.LinkID,
+		OwnerId:     c.OwnerID,
+		Referrer:    truncate(c.Referrer, maxReferrer),
+		UserAgent:   truncate(c.UserAgent, maxUserAgent),
+		Country:     c.Country,
+		Visitor:     c.Visitor,
+		Trigger:     c.Trigger,
+		Destination: truncate(c.Destination, maxReferrer),
+		City:        truncate(c.City, maxPlace),
+		Region:      truncate(c.Region, maxPlace),
 	})
 }
 
@@ -69,15 +88,19 @@ func Decode(b []byte) (Click, error) {
 		return Click{}, fmt.Errorf("clicks: decode: id: %w", err)
 	}
 	return Click{
-		ID:         id,
-		OccurredAt: m.GetOccurredAt().AsTime(),
-		Code:       m.GetCode(),
-		LinkID:     m.GetLinkId(),
-		OwnerID:    m.GetOwnerId(),
-		Referrer:   m.GetReferrer(),
-		UserAgent:  m.GetUserAgent(),
-		Country:    m.GetCountry(),
-		Visitor:    m.GetVisitor(),
+		ID:          id,
+		OccurredAt:  m.GetOccurredAt().AsTime(),
+		Code:        m.GetCode(),
+		LinkID:      m.GetLinkId(),
+		OwnerID:     m.GetOwnerId(),
+		Referrer:    m.GetReferrer(),
+		UserAgent:   m.GetUserAgent(),
+		Country:     m.GetCountry(),
+		Visitor:     m.GetVisitor(),
+		Trigger:     cmp.Or(m.GetTrigger(), TriggerLink),
+		Destination: m.GetDestination(),
+		City:        m.GetCity(),
+		Region:      m.GetRegion(),
 	}, nil
 }
 

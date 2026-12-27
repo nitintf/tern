@@ -161,11 +161,15 @@ func TestServeRecordsClicks(t *testing.T) {
 		Clicks:        log,
 		VisitorKey:    []byte("k"),
 		CountryHeader: "CF-IPCountry",
+		CityHeader:    "CF-IPCity",
+		RegionHeader:  "CF-Region",
 	})
 	r := chi.NewRouter()
 	h.Mount(r)
 
 	req := httptest.NewRequestWithContext(context.Background(), "GET", "/abc1234", nil)
+	req.Header.Set("CF-IPCity", "Mumbai")
+	req.Header.Set("CF-Region", "Maharashtra")
 	req.Header.Set("Referer", "https://news.example/")
 	req.Header.Set("User-Agent", "Firefox")
 	req.Header.Set("CF-IPCountry", "IN")
@@ -179,7 +183,67 @@ func TestServeRecordsClicks(t *testing.T) {
 	}
 	c := log.got[0]
 	if c.Code != "abc1234" || c.LinkID != 9 || c.OwnerID != 3 || c.Referrer != "https://news.example/" ||
-		c.UserAgent != "Firefox" || c.Country != "IN" || len(c.Visitor) != 16 || !c.OccurredAt.Equal(testNow) {
+		c.UserAgent != "Firefox" || c.Country != "IN" || len(c.Visitor) != 16 || !c.OccurredAt.Equal(testNow) ||
+		c.Trigger != clicks.TriggerLink || c.Destination != "https://example.com/" || c.City != "Mumbai" || c.Region != "Maharashtra" {
 		t.Errorf("click = %+v", c)
+	}
+
+	// A city without a country could be any Springfield: dropped.
+	req = httptest.NewRequestWithContext(context.Background(), "GET", "/abc1234", nil)
+	req.Header.Set("User-Agent", "Firefox")
+	req.Header.Set("CF-IPCity", "Springfield")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	if got := log.got[len(log.got)-1]; got.City != "" || got.Region != "" {
+		t.Errorf("without a country: city %q, region %q, want both empty", got.City, got.Region)
+	}
+
+	do(r, "GET", "/abc1234?qr=1")
+	if got := log.got[len(log.got)-1].Trigger; got != clicks.TriggerQR {
+		t.Errorf("trigger of a QR scan = %q, want qr", got)
+	}
+}
+
+func TestServeTargets(t *testing.T) {
+	links := &fakeLinks{links: map[string]link.Link{
+		"app": {ID: 9, Code: "app", URL: "https://example.com/", Targets: link.Targets{
+			IOS: "https://apps.apple.com/app/id1",
+			Geo: map[string]string{"DE": "https://example.de/"},
+		}},
+		"plain": {ID: 10, Code: "plain", URL: "https://example.com/"},
+	}}
+	h := New(Deps{
+		Resolver:      NewResolver(ResolverConfig{Links: links, Memory: cache.New[Lookup](100)}),
+		DB:            pinger{},
+		Now:           func() time.Time { return testNow },
+		CountryHeader: "CF-IPCountry",
+	})
+	r := chi.NewRouter()
+	h.Mount(r)
+	get := func(path, ua, country string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(context.Background(), "GET", path, nil)
+		req.Header.Set("User-Agent", ua)
+		if country != "" {
+			req.Header.Set("CF-IPCountry", country)
+		}
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, req)
+		return rr
+	}
+	for _, tt := range []struct{ ua, country, want string }{
+		{"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)", "DE", "https://apps.apple.com/app/id1"},
+		{"Mozilla/5.0 (Macintosh)", "de", "https://example.de/"},
+		{"Mozilla/5.0 (Macintosh)", "XX", "https://example.com/"},
+		{"Mozilla/5.0 (Macintosh)", "", "https://example.com/"},
+	} {
+		rr := get("/app", tt.ua, tt.country)
+		if got := rr.Header().Get("Location"); got != tt.want {
+			t.Errorf("%s in %q: Location %s, want %s", tt.ua, tt.country, got, tt.want)
+		}
+		if cc := rr.Header().Get("Cache-Control"); cc != "private, max-age=60" {
+			t.Errorf("a targeted link's Cache-Control = %q; the edge must not share it", cc)
+		}
+	}
+	if cc := get("/plain", "x", "").Header().Get("Cache-Control"); cc != "public, max-age=60" {
+		t.Errorf("an untargeted link's Cache-Control = %q", cc)
 	}
 }

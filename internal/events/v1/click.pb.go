@@ -49,7 +49,18 @@ type Click struct {
 	// visitor is a keyed hash of the client's IP address and user agent
 	// that changes every day: it counts unique visitors per day without
 	// storing anyone's IP.
-	Visitor       []byte `protobuf:"bytes,9,opt,name=visitor,proto3" json:"visitor,omitempty"`
+	Visitor []byte `protobuf:"bytes,9,opt,name=visitor,proto3" json:"visitor,omitempty"`
+	// trigger is how the link was opened: "qr" for a scan of the link's QR
+	// code, which adds ?qr=1, otherwise "link". Empty in older events,
+	// which means "link".
+	Trigger string `protobuf:"bytes,10,opt,name=trigger,proto3" json:"trigger,omitempty"`
+	// destination is the URL the visitor was sent to: the link's URL, or
+	// its iOS, Android or country target when one matched.
+	Destination string `protobuf:"bytes,11,opt,name=destination,proto3" json:"destination,omitempty"`
+	// city and region are the visitor's, as the CDN names them, such as
+	// "Mumbai" and "Maharashtra". Empty if unknown.
+	City          string `protobuf:"bytes,12,opt,name=city,proto3" json:"city,omitempty"`
+	Region        string `protobuf:"bytes,13,opt,name=region,proto3" json:"region,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -147,11 +158,39 @@ func (x *Click) GetVisitor() []byte {
 	return nil
 }
 
+func (x *Click) GetTrigger() string {
+	if x != nil {
+		return x.Trigger
+	}
+	return ""
+}
+
+func (x *Click) GetDestination() string {
+	if x != nil {
+		return x.Destination
+	}
+	return ""
+}
+
+func (x *Click) GetCity() string {
+	if x != nil {
+		return x.City
+	}
+	return ""
+}
+
+func (x *Click) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
 var File_events_v1_click_proto protoreflect.FileDescriptor
 
 const file_events_v1_click_proto_rawDesc = "" +
 	"\n" +
-	"\x15events/v1/click.proto\x12\tevents.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8b\x02\n" +
+	"\x15events/v1/click.proto\x12\tevents.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf3\x02\n" +
 	"\x05Click\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
 	"\voccurred_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -163,7 +202,12 @@ const file_events_v1_click_proto_rawDesc = "" +
 	"\n" +
 	"user_agent\x18\a \x01(\tR\tuserAgent\x12\x18\n" +
 	"\acountry\x18\b \x01(\tR\acountry\x12\x18\n" +
-	"\avisitor\x18\t \x01(\fR\avisitorB5Z3github.com/nitintf/tern/internal/events/v1;eventsv1b\x06proto3"
+	"\avisitor\x18\t \x01(\fR\avisitor\x12\x18\n" +
+	"\atrigger\x18\n" +
+	" \x01(\tR\atrigger\x12 \n" +
+	"\vdestination\x18\v \x01(\tR\vdestination\x12\x12\n" +
+	"\x04city\x18\f \x01(\tR\x04city\x12\x16\n" +
+	"\x06region\x18\r \x01(\tR\x06regionB5Z3github.com/nitintf/tern/internal/events/v1;eventsv1b\x06proto3"
 
 var (
 	file_events_v1_click_proto_rawDescOnce sync.Once

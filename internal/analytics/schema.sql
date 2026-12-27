@@ -22,4 +22,11 @@ CREATE TABLE IF NOT EXISTS clicks (
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(occurred_at)
 ORDER BY (owner_id, link_id, occurred_at)
-TTL toDateTime(occurred_at) + INTERVAL 2 YEAR
+TTL toDateTime(occurred_at) + INTERVAL 2 YEAR;
+
+-- Added after the table was first created. ADD COLUMN only changes
+-- metadata: old parts read the default until they are merged.
+ALTER TABLE clicks ADD COLUMN IF NOT EXISTS trigger LowCardinality(String) DEFAULT 'link';
+ALTER TABLE clicks ADD COLUMN IF NOT EXISTS destination String DEFAULT '';
+ALTER TABLE clicks ADD COLUMN IF NOT EXISTS city String DEFAULT '';
+ALTER TABLE clicks ADD COLUMN IF NOT EXISTS region String DEFAULT ''

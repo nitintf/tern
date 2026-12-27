@@ -32,4 +32,15 @@ message Click {
   // that changes every day: it counts unique visitors per day without
   // storing anyone's IP.
   bytes visitor = 9;
+  // trigger is how the link was opened: "qr" for a scan of the link's QR
+  // code, which adds ?qr=1, otherwise "link". Empty in older events,
+  // which means "link".
+  string trigger = 10;
+  // destination is the URL the visitor was sent to: the link's URL, or
+  // its iOS, Android or country target when one matched.
+  string destination = 11;
+  // city and region are the visitor's, as the CDN names them, such as
+  // "Mumbai" and "Maharashtra". Empty if unknown.
+  string city = 12;
+  string region = 13;
 }

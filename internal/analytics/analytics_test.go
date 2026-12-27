@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nitintf/tern/internal/clicks"
@@ -37,5 +38,20 @@ func TestRowOf(t *testing.T) {
 				t.Errorf("browser %q os %q; want %q %q", r.Browser, r.OS, tt.browser, tt.os)
 			}
 		})
+	}
+}
+
+func TestSchemaStatements(t *testing.T) {
+	var n int
+	for _, stmt := range strings.Split(stripComments(schema), ";") {
+		if s := strings.TrimSpace(stmt); s != "" {
+			n++
+			if !strings.HasPrefix(s, "CREATE") && !strings.HasPrefix(s, "ALTER") {
+				t.Errorf("statement %d starts %.30q", n, s)
+			}
+		}
+	}
+	if n != 5 {
+		t.Errorf("%d statements, want 5", n)
 	}
 }

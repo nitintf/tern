@@ -135,6 +135,11 @@ type Redirect struct {
 	// CountryHeader is the request header a CDN puts the visitor's
 	// country in, such as CF-IPCountry. Read only from trusted proxies.
 	CountryHeader string `env:"TERN_REDIRECT_COUNTRY_HEADER"`
+	// CityHeader and RegionHeader are the same for the visitor's city
+	// and region, such as CF-IPCity and CF-Region (Cloudflare's "Add
+	// visitor location headers" managed transform).
+	CityHeader   string `env:"TERN_REDIRECT_CITY_HEADER"`
+	RegionHeader string `env:"TERN_REDIRECT_REGION_HEADER"`
 
 	// HomeURL is where / redirects, such as the web app. Empty: / is a 404.
 	HomeURL string `env:"TERN_REDIRECT_HOME_URL"`
