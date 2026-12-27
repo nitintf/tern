@@ -26,6 +26,7 @@ import { useCreateLink } from "./use-create-link";
 /** API error codes that belong to one field rather than the whole form. */
 const FIELD_ERRORS: Record<string, keyof Values> = {
   invalid_url: "url",
+  unsafe_url: "url",
   invalid_alias: "alias",
   code_taken: "alias",
   invalid_expiry: "expiresAt",

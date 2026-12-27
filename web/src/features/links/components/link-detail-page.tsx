@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { linkQueryOptions } from "../api/queries";
 import type { Link } from "../api/types";
 import { copyWithToast } from "../utils/copy";
-import { displayShortUrl, formatDateTime } from "../utils/format";
+import { displayShortUrl, formatDateTime, isBlocked } from "../utils/format";
 import { downloadQr } from "../utils/qr-download";
 import { DisableLinkDialog } from "./disable-link-dialog";
 import { LinkQr } from "./link-qr";
@@ -66,21 +66,31 @@ export function LinkDetailPage({ code, stats }: Props) {
         <header className="pinstripe flex flex-wrap items-end gap-8 border-b px-8 pt-10 pb-8">
           <div className="min-w-0 flex-[1_1_420px]">
             <div className="mb-4.5 flex items-center gap-3">
-              <StatusBadge status={link.status} />
+              <StatusBadge link={link} />
               {link.custom && <span className="border px-2 py-0.5 text-xs uppercase text-ink-muted">{t("detail.customTag")}</span>}
             </div>
             <h1 className="mb-3.5 text-[40px] leading-12 tracking-[-1.2px] break-all">
               <ShortLink url={link.short_url} />
             </h1>
-            <a
-              href={link.url}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="inline-flex max-w-full items-center gap-2 text-[15px] text-ink-muted hover:text-ink"
-            >
-              <span className="truncate">{link.url}</span>
-              <ExternalLink className="size-4 flex-none" aria-hidden="true" />
-            </a>
+            {isBlocked(link) ? (
+              <>
+                {/* Not a link: one click away from a phishing or malware page is too close. */}
+                <p className="truncate text-[15px] text-ink-muted line-through">{link.url}</p>
+                <p className="mt-3 max-w-[60ch] text-sm text-destructive">
+                  {t(`detail.blocked.${link.disabled_reason}`)} {t("detail.blockedHelp")}
+                </p>
+              </>
+            ) : (
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex max-w-full items-center gap-2 text-[15px] text-ink-muted hover:text-ink"
+              >
+                <span className="truncate">{link.url}</span>
+                <ExternalLink className="size-4 flex-none" aria-hidden="true" />
+              </a>
+            )}
           </div>
           <div className="flex [&>*+*]:border-l-0">
             <Button onClick={() => void copyWithToast(link.short_url, short, t)}>

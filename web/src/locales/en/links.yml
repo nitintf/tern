@@ -38,7 +38,12 @@ status:
   active: Active
   expired: Expired
   disabled: Disabled
+  blocked: Blocked
 statusNote:
+  blocked:
+    phishing: Blocked {{date}} for phishing
+    malware: Blocked {{date}} for malware
+    unwanted_software: Blocked {{date}} for unwanted software
   never: Never expires
   expires: Expires {{date}}
   expired: Expired {{date}}
@@ -119,6 +124,11 @@ detail:
   expires: Expires
   never: Never
   disabledAt: Disabled
+  blocked:
+    phishing: Tern blocked this link because Google Safe Browsing lists its destination as a phishing page.
+    malware: Tern blocked this link because Google Safe Browsing lists its destination as serving malware.
+    unwanted_software: Tern blocked this link because Google Safe Browsing lists its destination as pushing unwanted software.
+  blockedHelp: People who open it see a warning page instead. If the site was cleaned up, make a new link to it.
   redirect: Redirect
   immutable: A short link always points to the same destination. To send people somewhere else, make a new link and disable this one.
   notFoundTitle: No such link
@@ -145,6 +155,7 @@ validation:
 # Keyed by the API's error code.
 errors:
   invalid_url: Enter a full http or https URL.
+  unsafe_url: Google Safe Browsing lists this URL as phishing or malware, so it can't be shortened.
   invalid_alias: That alias isn't allowed.
   code_taken: That alias is already taken.
   invalid_expiry: Pick a time in the future.

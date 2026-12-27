@@ -40,7 +40,7 @@ export function LinksTable({ links }: { links: Link[] }) {
                 <span className="block truncate text-[13px] text-ink-muted">{l.url}</span>
               </TableCell>
               <TableCell className="whitespace-nowrap">
-                <StatusBadge status={l.status} />
+                <StatusBadge link={l} />
                 <span className="mt-1 block text-xs text-ink-muted">{statusNote(l, t)}</span>
               </TableCell>
               <TableCell className="text-sm whitespace-nowrap text-ink-muted">{formatDate(l.created_at)}</TableCell>

@@ -1,5 +1,8 @@
 export type LinkStatus = "active" | "expired" | "disabled";
 
+/** Why a link is disabled: by its owner, or blocked by Tern for an unsafe destination. */
+export type DisabledReason = "owner" | "malware" | "phishing" | "unwanted_software";
+
 /** A short link, as the API returns it. */
 export type Link = {
   code: string;
@@ -10,6 +13,7 @@ export type Link = {
   created_at: string;
   expires_at?: string;
   disabled_at?: string;
+  disabled_reason?: DisabledReason;
 };
 
 export type LinksPage = {

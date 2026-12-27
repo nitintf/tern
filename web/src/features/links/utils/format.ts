@@ -19,7 +19,13 @@ export function hostOf(url: string): string {
 }
 
 /** The line under a status badge: when it expires, expired or was disabled. */
+/** True when Tern took the link down because Safe Browsing lists its destination. */
+export function isBlocked(l: Pick<Link, "status" | "disabled_reason">): boolean {
+  return l.status === "disabled" && !!l.disabled_reason && l.disabled_reason !== "owner";
+}
+
 export function statusNote(l: Link, t: TFunction): string {
+  if (isBlocked(l) && l.disabled_at) return t(`links:statusNote.blocked.${l.disabled_reason}`, { date: formatDate(l.disabled_at) });
   if (l.status === "disabled" && l.disabled_at) return t("links:statusNote.disabled", { date: formatDate(l.disabled_at) });
   if (!l.expires_at) return t("links:statusNote.never");
   const key = l.status === "expired" ? "links:statusNote.expired" : "links:statusNote.expires";

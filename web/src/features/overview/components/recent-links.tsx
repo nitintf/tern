@@ -27,7 +27,7 @@ export function RecentLinks({ links }: { links: Link[] }) {
                 <span className="block truncate text-[13px] text-ink-muted">{l.url}</span>
               </span>
               <span className="text-[13px] whitespace-nowrap text-ink-muted">{formatDate(l.created_at)}</span>
-              <StatusBadge status={l.status} />
+              <StatusBadge link={l} />
             </RouterLink>
           </li>
         ))}
