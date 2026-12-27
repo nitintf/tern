@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Tern has one, light theme. Without this, Tailwind's dark: follows the
+   OS setting, and the dark: classes in the shadcn components restyle
+   parts of a light page for anyone whose system is in dark mode. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Tern design system.
  *
@@ -155,10 +160,11 @@
  */
 
 /*
- * Buttons are matched by data-variant + data-size, which only Button sets:
- * wrapped asChild by a dialog trigger or action, its data-slot changes.
+ * Buttons are matched by data-variant + data-size: wrapped asChild by a
+ * dialog trigger or action, a Button's data-slot changes. Toggle groups
+ * and their items carry the same attributes, so they are left out by name.
  */
-[data-variant][data-size] {
+[data-variant][data-size]:not([data-slot^="toggle-group"]) {
   border-radius: 0;
   box-shadow: none;
   font-size: 14px;
@@ -166,17 +172,17 @@
   text-transform: uppercase;
   letter-spacing: 0.01em;
 }
-[data-variant][data-size="default"] { height: 48px; padding-inline: 24px; }
-[data-variant][data-size="sm"] { height: 40px; padding-inline: 16px; }
-[data-variant][data-size="lg"] { height: 56px; padding-inline: 32px; }
-[data-variant][data-size="icon"] { width: 44px; height: 44px; }
-[data-variant="default"][data-size]:hover { background: var(--tern-coral-hover); }
-[data-variant="secondary"][data-size]:hover { background: #2b3133; }
-[data-variant="outline"][data-size] { background: transparent; border-color: var(--tern-hairline); }
-[data-variant="outline"][data-size]:hover { background: var(--tern-stone); }
-[data-variant="destructive"][data-size] { background: var(--tern-danger); color: #ffffff; }
-[data-variant="destructive"][data-size]:hover { background: #962019; }
-[data-variant="link"][data-size] { text-transform: none; text-decoration: underline; text-underline-offset: 4px; }
+[data-variant][data-size="default"]:not([data-slot^="toggle-group"]) { height: 48px; padding-inline: 24px; }
+[data-variant][data-size="sm"]:not([data-slot^="toggle-group"]) { height: 40px; padding-inline: 16px; }
+[data-variant][data-size="lg"]:not([data-slot^="toggle-group"]) { height: 56px; padding-inline: 32px; }
+[data-variant][data-size="icon"]:not([data-slot^="toggle-group"]) { width: 44px; height: 44px; }
+[data-variant="default"][data-size]:not([data-slot^="toggle-group"]):hover { background: var(--tern-coral-hover); }
+[data-variant="secondary"][data-size]:not([data-slot^="toggle-group"]):hover { background: #2b3133; }
+[data-variant="outline"][data-size]:not([data-slot^="toggle-group"]) { background: transparent; border-color: var(--tern-hairline); }
+[data-variant="outline"][data-size]:not([data-slot^="toggle-group"]):hover { background: var(--tern-stone); }
+[data-variant="destructive"][data-size]:not([data-slot^="toggle-group"]) { background: var(--tern-danger); color: #ffffff; }
+[data-variant="destructive"][data-size]:not([data-slot^="toggle-group"]):hover { background: #962019; }
+[data-variant="link"][data-size]:not([data-slot^="toggle-group"]) { text-transform: none; text-decoration: underline; text-underline-offset: 4px; }
 
 [data-slot="input"] {
   height: 54px;
@@ -327,6 +333,7 @@
 }
 [data-slot="tabs-trigger"] {
   border-radius: 0;
+  border-color: transparent !important;
   height: 48px;
   padding-inline: 24px;
   font-size: 14px;
@@ -337,6 +344,176 @@
 [data-slot="tabs-trigger"][data-state="active"] {
   background: var(--tern-graphite);
   color: #ffffff;
+}
+
+/* Tabs inside a card: small, quiet, the active one graphite. */
+[data-slot="tabs-list"][data-variant="line"] {
+  border: 0;
+  gap: 2px;
+}
+[data-variant="line"] > [data-slot="tabs-trigger"] {
+  height: 30px;
+  flex: none;
+  padding-inline: 10px;
+  font-size: 12px;
+  color: var(--tern-ink-muted);
+}
+[data-variant="line"] > [data-slot="tabs-trigger"]:hover {
+  color: var(--tern-ink);
+  background: var(--tern-stone);
+}
+[data-variant="line"] > [data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--tern-graphite);
+  color: #ffffff;
+}
+[data-variant="line"] > [data-slot="tabs-trigger"]::after {
+  display: none;
+}
+
+/* The chart's metric tabs: each one a total with its change. */
+[data-slot="tabs-list"][data-kpi] {
+  border: 0;
+  height: auto;
+  align-items: stretch;
+}
+[data-kpi] > [data-slot="tabs-trigger"] {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  height: auto;
+  min-width: 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 28px;
+  border-right: 1px solid var(--tern-hairline);
+  text-transform: none;
+}
+[data-kpi] > [data-slot="tabs-trigger"]:focus-visible {
+  outline: 2px solid var(--tern-ink);
+  outline-offset: -2px;
+}
+[data-kpi] > [data-slot="tabs-trigger"]:hover {
+  background: var(--tern-mist);
+}
+[data-kpi] > [data-slot="tabs-trigger"][data-state="active"] {
+  background: transparent;
+  color: inherit;
+}
+[data-kpi] > [data-slot="tabs-trigger"]::after {
+  inset: 0 0 auto 0;
+  height: 3px;
+  bottom: auto;
+  background: var(--tern-coral);
+  opacity: 0;
+}
+[data-kpi] > [data-slot="tabs-trigger"][data-state="active"]::after {
+  opacity: 1;
+}
+
+/* A row of joined toggles in one hairline box. */
+[data-slot="toggle-group"] {
+  border-radius: 0;
+  box-shadow: none;
+  gap: 0;
+}
+[data-slot="toggle-group-item"] {
+  border-radius: 0 !important;
+  height: 34px;
+  min-width: 38px;
+  padding-inline: 10px;
+  border-color: var(--tern-hairline);
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: uppercase;
+  box-shadow: none !important;
+}
+[data-slot="toggle-group-item"]:focus-visible {
+  outline: 2px solid var(--tern-ink);
+  outline-offset: -2px;
+}
+[data-slot="toggle-group-item"]:hover {
+  background: var(--tern-stone);
+  color: var(--tern-ink);
+}
+[data-slot="toggle-group-item"][data-state="on"] {
+  background: var(--tern-graphite);
+  color: #ffffff;
+}
+
+[data-slot="select-trigger"] {
+  border-radius: 0;
+  box-shadow: none;
+  background: #ffffff;
+  font-size: 14px;
+}
+[data-slot="select-trigger"][data-size="default"] {
+  height: 40px;
+}
+[data-slot="select-content"],
+[data-slot="popover-content"] {
+  border-radius: 0;
+  border: 1px solid var(--tern-ink);
+  box-shadow: 0 12px 32px -12px #0d110f40;
+}
+[data-slot="select-item"],
+[data-slot="command-item"] {
+  border-radius: 0;
+  min-height: 36px;
+}
+[data-slot="select-item"][data-highlighted],
+[data-slot="command-item"][data-selected="true"] {
+  background: var(--tern-stone);
+}
+[data-slot="command"] {
+  border-radius: 0;
+  background: var(--tern-canvas);
+}
+
+/* Square, like everything else: a hairline track and a white block. */
+[data-slot="switch"] {
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  border-radius: 0;
+  border: 1px solid var(--tern-ink);
+  padding: 2px;
+  box-shadow: none;
+}
+[data-slot="switch"][data-state="unchecked"] {
+  background: var(--tern-stone);
+  border-color: var(--tern-hairline);
+}
+[data-slot="switch"][data-state="checked"] {
+  background: var(--tern-graphite);
+}
+[data-slot="switch"]:focus-visible {
+  outline: 2px solid var(--tern-ink);
+  outline-offset: 2px;
+}
+[data-slot="switch-thumb"] {
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
+  background: #ffffff;
+}
+/* Tailwind moves the thumb with the translate property, not transform. */
+[data-slot="switch-thumb"][data-state="checked"] {
+  translate: 18px 0;
+}
+[data-slot="switch-thumb"][data-state="unchecked"] {
+  translate: 0 0;
+  box-shadow: 0 0 0 1px var(--tern-hairline);
+}
+
+/* A bordered block on a padded page: the analytics chart and cards. */
+@utility panel {
+  border: 1px solid var(--tern-hairline);
+  background: #f7f6f3;
 }
 
 [data-slot="skeleton"] {
@@ -364,4 +541,11 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* Room under the last block, so a page doesn't end flush on the window's
+   edge. */
+.page-scroll::after {
+  content: "";
+  flex: none;
+  height: 64px;
 }

@@ -1,16 +1,21 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { fetchStats } from "./stats.api";
-import type { StatsScope } from "./types";
+import { DIMENSIONS, type StatsQuery } from "./types";
 
 export const analyticsKeys = {
   all: ["analytics"] as const,
-  stats: ({ code, days }: StatsScope) => [...analyticsKeys.all, "stats", code ?? "all", days] as const,
+  stats: ({ code, interval, filters = {}, limit }: StatsQuery) =>
+    [...analyticsKeys.all, "stats", code ?? "all", interval, DIMENSIONS.map((d) => filters[d] ?? ""), limit ?? 0] as const,
 };
 
-/** Click stats for a scope. Data is null while the API has no stats. */
-export const statsQueryOptions = (scope: StatsScope) =>
+/**
+ * Click stats for a query. Data is null while the API has no stats. While
+ * a new period or filter loads, the last answer stays on screen.
+ */
+export const statsQueryOptions = (q: StatsQuery) =>
   queryOptions({
-    queryKey: analyticsKeys.stats(scope),
-    queryFn: ({ signal }) => fetchStats(scope, signal),
+    queryKey: analyticsKeys.stats(q),
+    queryFn: ({ signal }) => fetchStats(q, signal),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });

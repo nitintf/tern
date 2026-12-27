@@ -4,7 +4,7 @@ import { KpiRow } from "@/components/layout/kpi-row";
 import { PageHead } from "@/components/layout/page-head";
 import { TopBar } from "@/components/layout/top-bar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ClicksPanel, RangePicker, statsQueryOptions, useRangeStore } from "@/features/analytics";
+import { ClicksPanel, intervalMs, RangePicker, statsQueryOptions, useRangeStore } from "@/features/analytics";
 import { useCurrentUser } from "@/features/auth";
 import { FirstLinkPanel, linksInfiniteQueryOptions, LinksSearch } from "@/features/links";
 import { RecentLinks } from "./recent-links";
@@ -20,9 +20,10 @@ function greetingKey(hour: number) {
 export function OverviewPage() {
   const { t } = useTranslation(["overview", "analytics"]);
   const user = useCurrentUser();
-  const days = useRangeStore((s) => s.days);
+  const interval = useRangeStore((s) => s.interval);
   const links = useInfiniteQuery(linksInfiniteQueryOptions());
-  const stats = useQuery(statsQueryOptions({ days }));
+  const stats = useQuery(statsQueryOptions({ interval }));
+  const period = t(`analytics:interval.long.${interval}`);
 
   const all = links.data?.pages.flatMap((p) => p.links) ?? [];
   const local = user.email.split("@")[0] ?? "";
@@ -42,7 +43,7 @@ export function OverviewPage() {
     );
   }
 
-  const since = Date.now() - days * 24 * 60 * 60 * 1000;
+  const since = Date.now() - intervalMs(interval);
   const created = all.filter((l) => new Date(l.created_at).getTime() >= since).length;
   const active = all.filter((l) => l.status === "active").length;
 
@@ -55,7 +56,7 @@ export function OverviewPage() {
         <PageHead
           kicker={t("kicker")}
           title={`${t(greetingKey(new Date().getHours()))}, ${name}`}
-          description={t("subtitle", { count: days })}
+          description={t("subtitle", { period: period.toLowerCase() })}
           aside={<RangePicker />}
         />
         {links.isPending ? (
@@ -65,15 +66,15 @@ export function OverviewPage() {
             items={[
               {
                 label: t("analytics:kpi.clicks"),
-                value: stats.data ? num.format(stats.data.total) : "—",
-                note: t("analytics:kpi.rangeNote", { count: days }),
+                value: stats.data ? num.format(stats.data.clicks) : "—",
+                note: period,
               },
               { label: t("kpi.active"), value: `${active}${more}`, note: t("kpi.activeNote", { count: all.length }) },
-              { label: t("kpi.created"), value: `${created}${more}`, note: t("kpi.createdNote", { count: days }) },
+              { label: t("kpi.created"), value: `${created}${more}`, note: period },
             ]}
           />
         )}
-        <ClicksPanel breakdowns={["referrers", "countries"]} />
+        <ClicksPanel cards={["referrers", "locations"]} range={false} />
         {all.length > 0 && <RecentLinks links={all.slice(0, 5)} />}
       </div>
     </>

@@ -2,29 +2,109 @@
 page:
   kicker: Analytics
   title: Clicks
-  subtitle: Where your clicks come from, across all your links.
+  subtitle: Where your clicks come from, across all your links. Click any row to filter by it.
+interval:
+  short:
+    24h: 24h
+    7d: 7d
+    30d: 30d
+    90d: 90d
+    1y: 1y
+    all: All
+  long:
+    24h: Last 24 hours
+    7d: Last 7 days
+    30d: Last 30 days
+    90d: Last 90 days
+    1y: Last 12 months
+    all: All time
 kpi:
   clicks: Clicks
   unique: Unique visitors
-  uniqueNote: "{{percent}}% of clicks"
-  rangeNote: In the last {{count}} days
 chart:
-  title: Clicks per day
-  totalAll: "{{total}} clicks across all links"
-  totalLink: "{{total}} clicks on this link"
-  bar: "{{date}}: {{count}} clicks"
-  clicks_one: "{{count}} click"
-  clicks_other: "{{count}} clicks"
-breakdown:
-  clicks: Clicks
-  referrers: Referrers
-  countries: Countries
+  title: Clicks over time
+  metric: Metric
+  summary: "{{metric}}: {{total}} in this period, over {{count}} steps. Use the arrow keys to read each one, or switch to the table."
+  vsPrevious: "{{value}} the period before"
+  previous: Period before
+  compare: Compare with the period before
+  type: Chart type
+  area: Area chart
+  bar: Bar chart
+  view: Show as
+  asChart: Chart
+  asTable: Table
+  noPrevious: All time has no period before.
+  up: Up
+  down: Down
+granularity:
+  hour: Hour
+  day: Day
+  month: Month
+card:
+  locations: Locations
   devices: Devices
-  browsers: Browsers
-  empty: No clicks yet.
+  referrers: Referrers
+  links: Links
+dimension:
+  country: Countries
+  city: Cities
+  region: Regions
+  continent: Continents
+  device: Devices
+  browser: Browsers
+  os: OS
+  trigger: Triggers
+  referrer: Referrers
+  link: Top links
+  destination: Destinations
+none:
+  country: Unknown
+  city: Unknown
+  region: Unknown
+  continent: Unknown
+  device: Other
+  browser: Unknown
+  os: Unknown
+  trigger: Link click
+  referrer: Direct, or no referrer
+  link: Unknown
+  destination: Unknown
+continent:
+  AF: Africa
+  AN: Antarctica
+  AS: Asia
+  EU: Europe
+  NA: North America
+  OC: Oceania
+  SA: South America
+trigger:
+  link: Link click
+  qr: QR code scan
+breakdown:
+  empty: No clicks in this period.
+  emptyCity: No cities yet. Cities and regions need a CDN that sends them, such as Cloudflare's location headers.
+  show: Show
+  count: Count
+  percent: Share
+  search: Search {{dimension}}
+  noMatch: Nothing matches.
+  name: Name
+  viewAll: View all
+  allNote: Up to 100 rows, most clicks first. Click one to filter by it.
+filter:
+  button: Filter
+  pick: Filter by
+  back: Back
+  label: Filtered by
+  add: Filter by {{value}}
+  remove: Remove filter {{value}}
+  clear: Clear all
 unavailable:
   kicker: Not recorded yet
   title: Click stats aren't on yet.
   body: Links redirect as normal, but this Tern server doesn't count clicks yet. Once it does, charts show up here.
 errors:
   not_found: No stats for that.
+  invalid_interval: That period isn't available.
+  invalid_filter: That filter isn't valid.

@@ -3,60 +3,95 @@ import { useTranslation } from "react-i18next";
 import { ErrorState } from "@/components/layout/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api-errors";
+import { cn } from "@/lib/utils";
 import { statsQueryOptions } from "../api/queries";
+import type { Dimension, StatsQuery } from "../api/types";
+import { useStatsFilters } from "../hooks/use-stats-filters";
 import { useRangeStore } from "../stores/range-store";
-import { BreakdownList } from "./breakdown-list";
-import { ClickChart } from "./click-chart";
+import { BreakdownCard, type CardTab } from "./breakdown-card";
+import { MetricChart } from "./metric-chart";
+import { StatsToolbar } from "./stats-toolbar";
 import { StatsUnavailable } from "./stats-unavailable";
 
-type Breakdown = "referrers" | "countries" | "devices" | "browsers";
+/** The breakdown cards a panel can show. */
+export type Card = "locations" | "devices" | "referrers" | "links";
 
 type Props = {
   /** One link's stats; all links when omitted. */
   code?: string;
-  /** Which breakdowns to show under the chart. */
-  breakdowns?: Breakdown[];
+  /** Which cards to show under the chart. */
+  cards?: Card[];
+  /** Show the period picker in the toolbar; false when the page head has one. */
+  range?: boolean;
 };
 
-const num = new Intl.NumberFormat();
-
-/** The daily clicks chart and breakdowns for the picked range. */
-export function ClicksPanel({ code, breakdowns = ["referrers", "countries", "devices"] }: Props) {
+/**
+ * The chart and breakdown cards for the picked period and the filters in
+ * the URL. Clicking a row in a card filters everything by it.
+ */
+export function ClicksPanel({ code, cards = ["locations", "devices", "referrers", "links"], range = true }: Props) {
   const { t } = useTranslation("analytics");
-  const days = useRangeStore((s) => s.days);
-  const query = useQuery(statsQueryOptions({ code, days }));
+  const interval = useRangeStore((s) => s.interval);
+  const { filters } = useStatsFilters();
+  const query: StatsQuery = { code, interval, filters };
+  const stats = useQuery(statsQueryOptions(query));
 
-  if (query.isPending) {
+  if (stats.isPending) {
     return (
-      <div className="flex flex-col gap-4 border-b p-8" aria-busy="true">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-64 w-full" />
+      <div className="flex flex-col gap-6 p-8" aria-busy="true">
+        <Skeleton className="h-10 w-80" />
+        <Skeleton className="h-[440px] w-full" />
+        <div className="grid gap-6 md:grid-cols-2">
+          <Skeleton className="h-[420px]" />
+          <Skeleton className="h-[420px]" />
+        </div>
       </div>
     );
   }
-  if (query.isError) {
-    return <ErrorState message={errorMessage(query.error, t, "analytics")} onRetry={() => void query.refetch()} />;
+  if (stats.isError) {
+    return <ErrorState message={errorMessage(stats.error, t, "analytics")} onRetry={() => void stats.refetch()} />;
   }
-  const stats = query.data;
-  if (!stats) return <StatsUnavailable />;
+  const data = stats.data;
+  if (!data) return <StatsUnavailable />;
 
-  const total = num.format(stats.total);
+  const tabs: Record<Card, CardTab[]> = {
+    locations: [
+      { d: "country", label: t("dimension.country") },
+      { d: "city", label: t("dimension.city") },
+      { d: "region", label: t("dimension.region") },
+      { d: "continent", label: t("dimension.continent") },
+    ],
+    devices: [
+      { d: "device", label: t("dimension.device") },
+      { d: "browser", label: t("dimension.browser") },
+      { d: "os", label: t("dimension.os") },
+      { d: "trigger", label: t("dimension.trigger") },
+    ],
+    referrers: [{ d: "referrer", label: t("dimension.referrer") }],
+    links: code
+      ? [{ d: "destination", label: t("dimension.destination") }]
+      : [
+          { d: "link", label: t("dimension.link") },
+          { d: "destination", label: t("dimension.destination") },
+        ],
+  };
+
+  const dimensions: Dimension[] = cards.flatMap((c) => tabs[c].map((x) => x.d));
+
   return (
-    <>
-      <section aria-labelledby="clicks-title" className="border-b">
-        <div className="flex min-h-14 items-center gap-4 border-b px-8">
-          <h2 id="clicks-title" className="text-[15px] uppercase tracking-[0.02em]">{t("chart.title")}</h2>
-          <span className="text-[13px] text-ink-muted">
-            {code ? t("chart.totalLink", { total }) : t("chart.totalAll", { total })}
-          </span>
+    <div className="flex flex-col gap-6 p-8">
+      <StatsToolbar query={query} dimensions={dimensions} range={range} />
+      <div
+        className={cn("flex flex-col gap-6 transition-opacity", stats.isPlaceholderData && "opacity-60")}
+        aria-busy={stats.isPlaceholderData}
+      >
+        <MetricChart stats={data} />
+        <div className={cn("grid gap-6", code ? "2xl:grid-cols-2" : "lg:grid-cols-2")}>
+          {cards.map((c) => (
+            <BreakdownCard key={c} title={t(`card.${c}`)} tabs={tabs[c]} stats={data} query={query} />
+          ))}
         </div>
-        <ClickChart daily={stats.daily} />
-      </section>
-      <div className="grid border-b" style={{ gridTemplateColumns: `repeat(${breakdowns.length}, minmax(0, 1fr))` }}>
-        {breakdowns.map((b) => (
-          <BreakdownList key={b} title={t(`breakdown.${b}`)} buckets={stats[b].slice(0, 5)} />
-        ))}
       </div>
-    </>
+    </div>
   );
 }

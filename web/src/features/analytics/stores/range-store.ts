@@ -1,12 +1,33 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type { Interval } from "../api/types";
 
-export const RANGES = [7, 30, 90] as const;
-export type RangeDays = (typeof RANGES)[number];
+type RangeState = {
+  interval: Interval;
+  setInterval: (interval: Interval) => void;
+  /** Draw the period before under the chart. */
+  compare: boolean;
+  setCompare: (compare: boolean) => void;
+};
 
-type RangeState = { days: RangeDays; setDays: (days: RangeDays) => void };
+/** The period picked on the overview, analytics and link pages; kept across visits. */
+export const useRangeStore = create<RangeState>()(
+  persist(
+    (set) => ({
+      interval: "30d",
+      setInterval: (interval) => set({ interval }),
+      compare: false,
+      setCompare: (compare) => set({ compare }),
+    }),
+    { name: "tern-analytics-range" },
+  ),
+);
 
-/** The time range picked on the overview, analytics and link pages. */
-export const useRangeStore = create<RangeState>()((set) => ({
-  days: 30,
-  setDays: (days) => set({ days }),
-}));
+const HOUR = 60 * 60 * 1000;
+
+/** How far back an interval reaches, in milliseconds; Infinity for all time. */
+export function intervalMs(interval: Interval): number {
+  return { "24h": 24 * HOUR, "7d": 7 * 24 * HOUR, "30d": 30 * 24 * HOUR, "90d": 90 * 24 * HOUR, "1y": 365 * 24 * HOUR, all: Infinity }[
+    interval
+  ];
+}

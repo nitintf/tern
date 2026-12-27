@@ -9,7 +9,7 @@ import { meQueryOptions } from "@/features/auth";
  */
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location }) => {
-    const user = await context.queryClient.ensureQueryData(meQueryOptions());
+    const user = await context.queryClient.query({ ...meQueryOptions(), staleTime: "static" });
     if (!user) throw redirect({ to: "/login", search: { redirect: location.href } });
   },
   component: AppShell,
