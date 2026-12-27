@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/nitintf/tern/internal/link"
 )
 
 // CacheKey is the Redis key a code's Lookup is stored under. The version
@@ -67,14 +69,19 @@ type stored struct {
 	Expires  int64  `json:"e,omitempty"` // Unix milliseconds; 0 means never
 	Disabled bool   `json:"d,omitempty"`
 	Blocked  bool   `json:"b,omitempty"`
-	LinkID   uint64 `json:"i,omitempty"`
-	OwnerID  int64  `json:"o,omitempty"`
+	// Targets, in link.Targets's JSON. Nil when there are none.
+	Targets *link.Targets `json:"t,omitempty"`
+	LinkID  uint64        `json:"i,omitempty"`
+	OwnerID int64         `json:"o,omitempty"`
 }
 
 func encode(l Lookup) ([]byte, error) {
 	s := stored{Missing: !l.Found, URL: l.URL, Disabled: l.Disabled, Blocked: l.Blocked, LinkID: l.LinkID, OwnerID: l.OwnerID}
 	if !l.ExpiresAt.IsZero() {
 		s.Expires = l.ExpiresAt.UnixMilli()
+	}
+	if !l.Targets.IsZero() {
+		s.Targets = &l.Targets
 	}
 	return json.Marshal(s)
 }
@@ -85,6 +92,9 @@ func decode(b []byte) (Lookup, error) {
 		return Lookup{}, err
 	}
 	l := Lookup{Found: !s.Missing, URL: s.URL, Disabled: s.Disabled, Blocked: s.Blocked, LinkID: s.LinkID, OwnerID: s.OwnerID}
+	if s.Targets != nil {
+		l.Targets = *s.Targets
+	}
 	if s.Expires != 0 {
 		l.ExpiresAt = time.UnixMilli(s.Expires).UTC()
 	}

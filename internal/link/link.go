@@ -51,6 +51,10 @@ type Link struct {
 	// DisabledReason says why the link is off. Empty while it is enabled.
 	DisabledReason Reason
 
+	// Targets send visitors on some devices or in some countries to other
+	// URLs. The zero value sends everyone to URL.
+	Targets Targets
+
 	// OwnerID is the ID of the user who created the link. 0 means no
 	// owner: links made before accounts existed.
 	OwnerID int64

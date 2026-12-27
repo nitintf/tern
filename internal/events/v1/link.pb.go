@@ -231,8 +231,14 @@ type Link struct {
 	// because Google Safe Browsing lists the destination. Empty while the
 	// link is active.
 	DisabledReason string `protobuf:"bytes,9,opt,name=disabled_reason,json=disabledReason,proto3" json:"disabled_reason,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Where visitors on iOS and Android are sent instead of url. Empty: url.
+	IosUrl     string `protobuf:"bytes,10,opt,name=ios_url,json=iosUrl,proto3" json:"ios_url,omitempty"`
+	AndroidUrl string `protobuf:"bytes,11,opt,name=android_url,json=androidUrl,proto3" json:"android_url,omitempty"`
+	// Where visitors from these countries (ISO 3166-1 alpha-2 codes) are
+	// sent instead of url, when no device target matched.
+	Geo           map[string]string `protobuf:"bytes,12,rep,name=geo,proto3" json:"geo,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Link) Reset() {
@@ -328,6 +334,27 @@ func (x *Link) GetDisabledReason() string {
 	return ""
 }
 
+func (x *Link) GetIosUrl() string {
+	if x != nil {
+		return x.IosUrl
+	}
+	return ""
+}
+
+func (x *Link) GetAndroidUrl() string {
+	if x != nil {
+		return x.AndroidUrl
+	}
+	return ""
+}
+
+func (x *Link) GetGeo() map[string]string {
+	if x != nil {
+		return x.Geo
+	}
+	return nil
+}
+
 var File_events_v1_link_proto protoreflect.FileDescriptor
 
 const file_events_v1_link_proto_rawDesc = "" +
@@ -340,7 +367,7 @@ const file_events_v1_link_proto_rawDesc = "" +
 	"\vLinkCreated\x12#\n" +
 	"\x04link\x18\x01 \x01(\v2\x0f.events.v1.LinkR\x04link\"3\n" +
 	"\fLinkDisabled\x12#\n" +
-	"\x04link\x18\x01 \x01(\v2\x0f.events.v1.LinkR\x04link\"\xcb\x02\n" +
+	"\x04link\x18\x01 \x01(\v2\x0f.events.v1.LinkR\x04link\"\xe9\x03\n" +
 	"\x04Link\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x16\n" +
@@ -353,7 +380,15 @@ const file_events_v1_link_proto_rawDesc = "" +
 	"\vdisabled_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"disabledAt\x12\x19\n" +
 	"\bowner_id\x18\b \x01(\x03R\aownerId\x12'\n" +
-	"\x0fdisabled_reason\x18\t \x01(\tR\x0edisabledReasonB5Z3github.com/nitintf/tern/internal/events/v1;eventsv1b\x06proto3"
+	"\x0fdisabled_reason\x18\t \x01(\tR\x0edisabledReason\x12\x17\n" +
+	"\aios_url\x18\n" +
+	" \x01(\tR\x06iosUrl\x12\x1f\n" +
+	"\vandroid_url\x18\v \x01(\tR\n" +
+	"androidUrl\x12*\n" +
+	"\x03geo\x18\f \x03(\v2\x18.events.v1.Link.GeoEntryR\x03geo\x1a6\n" +
+	"\bGeoEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B5Z3github.com/nitintf/tern/internal/events/v1;eventsv1b\x06proto3"
 
 var (
 	file_events_v1_link_proto_rawDescOnce sync.Once
@@ -367,27 +402,29 @@ func file_events_v1_link_proto_rawDescGZIP() []byte {
 	return file_events_v1_link_proto_rawDescData
 }
 
-var file_events_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_events_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_events_v1_link_proto_goTypes = []any{
 	(*LinkEvent)(nil),             // 0: events.v1.LinkEvent
 	(*LinkCreated)(nil),           // 1: events.v1.LinkCreated
 	(*LinkDisabled)(nil),          // 2: events.v1.LinkDisabled
 	(*Link)(nil),                  // 3: events.v1.Link
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	nil,                           // 4: events.v1.Link.GeoEntry
+	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
 }
 var file_events_v1_link_proto_depIdxs = []int32{
 	1, // 0: events.v1.LinkEvent.created:type_name -> events.v1.LinkCreated
 	2, // 1: events.v1.LinkEvent.disabled:type_name -> events.v1.LinkDisabled
 	3, // 2: events.v1.LinkCreated.link:type_name -> events.v1.Link
 	3, // 3: events.v1.LinkDisabled.link:type_name -> events.v1.Link
-	4, // 4: events.v1.Link.created_at:type_name -> google.protobuf.Timestamp
-	4, // 5: events.v1.Link.expires_at:type_name -> google.protobuf.Timestamp
-	4, // 6: events.v1.Link.disabled_at:type_name -> google.protobuf.Timestamp
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	5, // 4: events.v1.Link.created_at:type_name -> google.protobuf.Timestamp
+	5, // 5: events.v1.Link.expires_at:type_name -> google.protobuf.Timestamp
+	5, // 6: events.v1.Link.disabled_at:type_name -> google.protobuf.Timestamp
+	4, // 7: events.v1.Link.geo:type_name -> events.v1.Link.GeoEntry
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_events_v1_link_proto_init() }
@@ -405,7 +442,7 @@ func file_events_v1_link_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_events_v1_link_proto_rawDesc), len(file_events_v1_link_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

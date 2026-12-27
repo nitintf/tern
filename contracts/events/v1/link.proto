@@ -58,4 +58,10 @@ message Link {
   // because Google Safe Browsing lists the destination. Empty while the
   // link is active.
   string disabled_reason = 9;
+  // Where visitors on iOS and Android are sent instead of url. Empty: url.
+  string ios_url = 10;
+  string android_url = 11;
+  // Where visitors from these countries (ISO 3166-1 alpha-2 codes) are
+  // sent instead of url, when no device target matched.
+  map<string, string> geo = 12;
 }

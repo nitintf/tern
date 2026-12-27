@@ -3,6 +3,7 @@ package redirect
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -314,13 +315,14 @@ func TestEncodeDecode(t *testing.T) {
 		{Found: true, URL: "https://example.com/"},
 		{Found: true, URL: "https://example.com/", ExpiresAt: exp, Disabled: true, LinkID: 9, OwnerID: 3},
 		{Found: true, URL: "https://example.com/", Disabled: true, Blocked: true},
+		{Found: true, URL: "https://example.com/", Targets: link.Targets{IOS: "https://apps.apple.com/x", Geo: map[string]string{"DE": "https://example.de/"}}},
 	} {
 		b, err := encode(l)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, err := decode(b)
-		if err != nil || got != l {
+		if err != nil || !reflect.DeepEqual(got, l) {
 			t.Errorf("decode(encode(%+v)) = %+v, %v (%s)", l, got, err, b)
 		}
 	}

@@ -31,6 +31,9 @@ type Link struct {
 	DisabledAt     *time.Time
 	OwnerID        *int64
 	DisabledReason *string
+	IosURL         *string
+	AndroidURL     *string
+	Geo            []byte
 }
 
 type LinkCheck struct {

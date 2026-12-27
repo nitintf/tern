@@ -52,6 +52,9 @@ func toProto(l link.Link) *eventsv1.Link {
 		DisabledAt:     optionalTime(l.DisabledAt),
 		OwnerId:        l.OwnerID,
 		DisabledReason: string(l.DisabledReason),
+		IosUrl:         l.Targets.IOS,
+		AndroidUrl:     l.Targets.Android,
+		Geo:            l.Targets.Geo,
 	}
 }
 

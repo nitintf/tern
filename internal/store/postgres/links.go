@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -61,6 +62,10 @@ func (s *Store) CreateLink(ctx context.Context, l link.Link) (link.Link, error) 
 	if err != nil {
 		return link.Link{}, fmt.Errorf("postgres: create link: %w", err)
 	}
+	geo, err := geoToDB(l.Targets.Geo)
+	if err != nil {
+		return link.Link{}, fmt.Errorf("postgres: create link: %w", err)
+	}
 
 	row, err := db.New(s.primary).CreateLink(ctx, db.CreateLinkParams{
 		ID:            int64(l.ID), // IDs are below 2^40
@@ -70,6 +75,9 @@ func (s *Store) CreateLink(ctx context.Context, l link.Link) (link.Link, error) 
 		CreatedAt:     l.CreatedAt,
 		ExpiresAt:     l.ExpiresAt,
 		OwnerID:       ownerToDB(l.OwnerID),
+		IosURL:        textToDB(l.Targets.IOS),
+		AndroidURL:    textToDB(l.Targets.Android),
+		Geo:           geo,
 		AggregateType: events.AggregateLink,
 		EventType:     events.TypeLinkCreated,
 		Payload:       payload,
@@ -187,7 +195,43 @@ func toLink(r db.Link) link.Link {
 		DisabledAt:     utcPtr(r.DisabledAt),
 		OwnerID:        ownerFromDB(r.OwnerID),
 		DisabledReason: reasonFromDB(r.DisabledAt, r.DisabledReason),
+		Targets:        targetsFromDB(r.IosURL, r.AndroidURL, r.Geo),
 	}
+}
+
+// targetsFromDB reads the target columns. geo was written by geoToDB, so
+// a value that doesn't parse is ignored rather than failing the read: a
+// redirect falls back to the link's URL.
+func targetsFromDB(ios, android *string, geo []byte) link.Targets {
+	t := link.Targets{}
+	if ios != nil {
+		t.IOS = *ios
+	}
+	if android != nil {
+		t.Android = *android
+	}
+	if len(geo) > 0 {
+		_ = json.Unmarshal(geo, &t.Geo)
+		if len(t.Geo) == 0 {
+			t.Geo = nil
+		}
+	}
+	return t
+}
+
+// geoToDB stores no countries as NULL.
+func geoToDB(geo map[string]string) ([]byte, error) {
+	if len(geo) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(geo)
+}
+
+func textToDB(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // reasonFromDB reads disabled_reason. A link disabled with no reason was
@@ -217,7 +261,10 @@ func (s *Store) LinksToCheck(ctx context.Context, checkedBefore time.Time, limit
 	}
 	links := make([]link.Link, len(rows))
 	for i, r := range rows {
-		links[i] = link.Link{ID: uint64(r.ID), Code: r.Code, URL: r.URL, ExpiresAt: utcPtr(r.ExpiresAt)}
+		links[i] = link.Link{
+			ID: uint64(r.ID), Code: r.Code, URL: r.URL, ExpiresAt: utcPtr(r.ExpiresAt),
+			Targets: targetsFromDB(r.IosURL, r.AndroidURL, r.Geo),
+		}
 	}
 	return links, nil
 }

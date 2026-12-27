@@ -162,12 +162,15 @@ func (s *SafeBrowsing) check(ctx context.Context, urls []string, unsafe map[stri
 	return nil
 }
 
-// CheckOne checks a single URL. It returns the reason to block it, or ""
-// when it is safe.
-func CheckOne(ctx context.Context, c Checker, u string) (link.Reason, error) {
-	unsafe, err := c.Check(ctx, []string{u})
-	if err != nil {
-		return "", err
+// Worst returns the most serious reason in unsafe, as Check returns it,
+// and one URL that has it. The URL is empty when unsafe is.
+func Worst(unsafe map[string]link.Reason) (link.Reason, string) {
+	var reason link.Reason
+	var worst string
+	for u, r := range unsafe {
+		if worst == "" || rank[r] > rank[reason] || (rank[r] == rank[reason] && u < worst) {
+			reason, worst = r, u
+		}
 	}
-	return unsafe[u], nil
+	return reason, worst
 }

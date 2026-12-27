@@ -27,6 +27,9 @@ type createLinkRequest struct {
 	URL       string     `json:"url"`
 	Alias     string     `json:"alias,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Device and country targets: other URLs for visitors on iOS or
+	// Android, or in given countries.
+	link.Targets
 }
 
 type linkResponse struct {
@@ -41,6 +44,7 @@ type linkResponse struct {
 	// Why the link is disabled: "owner", or the reason Tern blocked it
 	// ("malware", "phishing", "unwanted_software").
 	DisabledReason link.Reason `json:"disabled_reason,omitempty"`
+	link.Targets
 }
 
 func (h *Handler) toResponse(l link.Link) linkResponse {
@@ -54,6 +58,7 @@ func (h *Handler) toResponse(l link.Link) linkResponse {
 		ExpiresAt:      l.ExpiresAt,
 		DisabledAt:     l.DisabledAt,
 		DisabledReason: l.DisabledReason,
+		Targets:        l.Targets,
 	}
 }
 
@@ -88,7 +93,11 @@ func (h *Handler) createLink(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !h.safe(w, r, dest) {
+	if l.Targets, err = link.ParseTargets(req.Targets, h.ownHosts); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_target", err.Error())
+		return
+	}
+	if !h.safe(w, r, append([]string{dest}, l.Targets.URLs()...)) {
 		return
 	}
 
@@ -180,27 +189,28 @@ func (h *Handler) disableLink(w http.ResponseWriter, r *http.Request) {
 // It usually answers in under 100ms.
 const safeCheckTimeout = 2 * time.Second
 
-// safe checks dest against Safe Browsing, and answers 422 and returns
-// false when it is listed. When Safe Browsing can't be reached the link
+// safe checks a link's URLs, its own and its targets', against Safe
+// Browsing, and answers 422 and returns false when one is listed. When Safe Browsing can't be reached the link
 // is created anyway, unchecked: refusing every link while Google is down
 // would be worse, and the worker checks links it has not checked yet
 // within a minute.
-func (h *Handler) safe(w http.ResponseWriter, r *http.Request, dest string) bool {
+func (h *Handler) safe(w http.ResponseWriter, r *http.Request, urls []string) bool {
 	if h.Safety == nil {
 		return true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), safeCheckTimeout)
 	defer cancel()
-	reason, err := safety.CheckOne(ctx, h.Safety, dest)
+	unsafe, err := h.Safety.Check(ctx, urls)
 	if err != nil {
 		h.Log.WarnContext(r.Context(), "safe browsing check failed; creating the link unchecked", "err", err)
 		httplog.SetAttrs(r.Context(), slog.Bool("link.unchecked", true))
 		return true
 	}
-	if reason == "" {
+	reason, bad := safety.Worst(unsafe)
+	if bad == "" {
 		return true
 	}
-	httplog.SetAttrs(r.Context(), slog.String("link.blocked", string(reason)), slog.String("link.host", hostOf(dest)))
+	httplog.SetAttrs(r.Context(), slog.String("link.blocked", string(reason)), slog.String("link.host", hostOf(bad)))
 	httpx.WriteError(w, http.StatusUnprocessableEntity, "unsafe_url",
 		"Google Safe Browsing lists this URL as "+describe(reason)+", so it can't be shortened")
 	return false

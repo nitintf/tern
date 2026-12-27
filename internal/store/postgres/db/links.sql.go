@@ -25,19 +25,20 @@ func (q *Queries) CodeBlockSize(ctx context.Context) (int64, error) {
 
 const createLink = `-- name: CreateLink :one
 WITH created AS (
-    INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+    INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id, ios_url, android_url, geo)
+    VALUES ($1, $2, $3, $4, $5, $6, $7,
+            $8, $9, $10)
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
-    SELECT $8::text, created.code, $9::text, $10::bytea
+    SELECT $11::text, created.code, $12::text, $13::bytea
     FROM created
 ), watched AS (
     -- The worker checks the URL again soon, then once a day.
     INSERT INTO link_checks (link_id)
     SELECT created.id FROM created
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason FROM created
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo FROM created
 `
 
 type CreateLinkParams struct {
@@ -48,6 +49,9 @@ type CreateLinkParams struct {
 	CreatedAt     time.Time
 	ExpiresAt     *time.Time
 	OwnerID       *int64
+	IosURL        *string
+	AndroidURL    *string
+	Geo           []byte
 	AggregateType string
 	EventType     string
 	Payload       []byte
@@ -63,6 +67,9 @@ type CreateLinkRow struct {
 	DisabledAt     *time.Time
 	OwnerID        *int64
 	DisabledReason *string
+	IosURL         *string
+	AndroidURL     *string
+	Geo            []byte
 }
 
 // Saves a link and its link.created event. The payload is built by the
@@ -76,6 +83,9 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (CreateL
 		arg.CreatedAt,
 		arg.ExpiresAt,
 		arg.OwnerID,
+		arg.IosURL,
+		arg.AndroidURL,
+		arg.Geo,
 		arg.AggregateType,
 		arg.EventType,
 		arg.Payload,
@@ -91,6 +101,9 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (CreateL
 		&i.DisabledAt,
 		&i.OwnerID,
 		&i.DisabledReason,
+		&i.IosURL,
+		&i.AndroidURL,
+		&i.Geo,
 	)
 	return i, err
 }
@@ -100,7 +113,7 @@ WITH disabled AS (
     UPDATE links
     SET disabled_at = $1::timestamptz, disabled_reason = $2::text
     WHERE code = $3 AND disabled_at IS NULL
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT $4::text, disabled.code, $5::text, $6::bytea
@@ -108,7 +121,7 @@ WITH disabled AS (
 ), unwatched AS (
     DELETE FROM link_checks USING disabled WHERE link_checks.link_id = disabled.id
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason FROM disabled
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo FROM disabled
 `
 
 type DisableLinkParams struct {
@@ -130,6 +143,9 @@ type DisableLinkRow struct {
 	DisabledAt     *time.Time
 	OwnerID        *int64
 	DisabledReason *string
+	IosURL         *string
+	AndroidURL     *string
+	Geo            []byte
 }
 
 // Disables a link and saves its link.disabled event. Only a link that is
@@ -156,6 +172,9 @@ func (q *Queries) DisableLink(ctx context.Context, arg DisableLinkParams) (Disab
 		&i.DisabledAt,
 		&i.OwnerID,
 		&i.DisabledReason,
+		&i.IosURL,
+		&i.AndroidURL,
+		&i.Geo,
 	)
 	return i, err
 }
@@ -171,7 +190,7 @@ func (q *Queries) ForgetLinkChecks(ctx context.Context, ids []int64) error {
 }
 
 const getLinkByCode = `-- name: GetLinkByCode :one
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 FROM links
 WHERE code = $1
 `
@@ -189,12 +208,15 @@ func (q *Queries) GetLinkByCode(ctx context.Context, code string) (Link, error) 
 		&i.DisabledAt,
 		&i.OwnerID,
 		&i.DisabledReason,
+		&i.IosURL,
+		&i.AndroidURL,
+		&i.Geo,
 	)
 	return i, err
 }
 
 const linksToCheck = `-- name: LinksToCheck :many
-SELECT l.id, l.code, l.url, l.expires_at
+SELECT l.id, l.code, l.url, l.expires_at, l.ios_url, l.android_url, l.geo
 FROM link_checks c
 JOIN links l ON l.id = c.link_id
 WHERE c.checked_at IS NULL OR c.checked_at < $1::timestamptz
@@ -208,10 +230,13 @@ type LinksToCheckParams struct {
 }
 
 type LinksToCheckRow struct {
-	ID        int64
-	Code      string
-	URL       string
-	ExpiresAt *time.Time
+	ID         int64
+	Code       string
+	URL        string
+	ExpiresAt  *time.Time
+	IosURL     *string
+	AndroidURL *string
+	Geo        []byte
 }
 
 // The links whose URLs are due for a Safe Browsing check: never checked
@@ -232,6 +257,9 @@ func (q *Queries) LinksToCheck(ctx context.Context, arg LinksToCheckParams) ([]L
 			&i.Code,
 			&i.URL,
 			&i.ExpiresAt,
+			&i.IosURL,
+			&i.AndroidURL,
+			&i.Geo,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +272,7 @@ func (q *Queries) LinksToCheck(ctx context.Context, arg LinksToCheckParams) ([]L
 }
 
 const listLinksByOwner = `-- name: ListLinksByOwner :many
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 FROM links
 WHERE owner_id = $1
 ORDER BY created_at DESC, id DESC
@@ -276,6 +304,9 @@ func (q *Queries) ListLinksByOwner(ctx context.Context, arg ListLinksByOwnerPara
 			&i.DisabledAt,
 			&i.OwnerID,
 			&i.DisabledReason,
+			&i.IosURL,
+			&i.AndroidURL,
+			&i.Geo,
 		); err != nil {
 			return nil, err
 		}
@@ -288,7 +319,7 @@ func (q *Queries) ListLinksByOwner(ctx context.Context, arg ListLinksByOwnerPara
 }
 
 const listLinksByOwnerBefore = `-- name: ListLinksByOwnerBefore :many
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 FROM links
 WHERE owner_id = $1
   AND (created_at, id) < ($2::timestamptz, $3::bigint)
@@ -330,6 +361,9 @@ func (q *Queries) ListLinksByOwnerBefore(ctx context.Context, arg ListLinksByOwn
 			&i.DisabledAt,
 			&i.OwnerID,
 			&i.DisabledReason,
+			&i.IosURL,
+			&i.AndroidURL,
+			&i.Geo,
 		); err != nil {
 			return nil, err
 		}

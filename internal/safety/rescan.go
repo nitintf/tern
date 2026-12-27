@@ -67,6 +67,7 @@ func (r *Rescanner) RunOnce(ctx context.Context) error {
 			continue
 		}
 		urls = append(urls, l.URL)
+		urls = append(urls, l.Targets.URLs()...)
 	}
 	if len(expired) > 0 {
 		if err := r.Store.ForgetLinkChecks(ctx, expired); err != nil {
@@ -87,8 +88,14 @@ func (r *Rescanner) RunOnce(ctx context.Context) error {
 		if l.ExpiresAt != nil && !start.Before(*l.ExpiresAt) {
 			continue
 		}
-		reason, bad := unsafe[l.URL]
-		if !bad {
+		found := map[string]link.Reason{}
+		for _, u := range append([]string{l.URL}, l.Targets.URLs()...) {
+			if r, ok := unsafe[u]; ok {
+				found[u] = r
+			}
+		}
+		reason, bad := Worst(found)
+		if bad == "" {
 			live = append(live, l.ID)
 			continue
 		}

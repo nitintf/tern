@@ -17,9 +17,10 @@ WHERE seqrelid = 'link_code_seq'::regclass;
 -- Saves a link and its link.created event. The payload is built by the
 -- caller from the same values. If the insert fails, so does the event.
 WITH created AS (
-    INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id)
-    VALUES (@id, @code, @custom, @url, @created_at, sqlc.narg(expires_at), sqlc.narg(owner_id))
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+    INSERT INTO links (id, code, custom, url, created_at, expires_at, owner_id, ios_url, android_url, geo)
+    VALUES (@id, @code, @custom, @url, @created_at, sqlc.narg(expires_at), sqlc.narg(owner_id),
+            sqlc.narg(ios_url), sqlc.narg(android_url), sqlc.narg(geo))
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT @aggregate_type::text, created.code, @event_type::text, @payload::bytea
@@ -29,10 +30,10 @@ WITH created AS (
     INSERT INTO link_checks (link_id)
     SELECT created.id FROM created
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason FROM created;
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo FROM created;
 
 -- name: GetLinkByCode :one
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 FROM links
 WHERE code = @code;
 
@@ -45,7 +46,7 @@ WITH disabled AS (
     UPDATE links
     SET disabled_at = @disabled_at::timestamptz, disabled_reason = @disabled_reason::text
     WHERE code = @code AND disabled_at IS NULL
-    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+    RETURNING id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 ), event AS (
     INSERT INTO outbox (aggregatetype, aggregateid, type, payload)
     SELECT @aggregate_type::text, disabled.code, @event_type::text, @payload::bytea
@@ -53,11 +54,11 @@ WITH disabled AS (
 ), unwatched AS (
     DELETE FROM link_checks USING disabled WHERE link_checks.link_id = disabled.id
 )
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason FROM disabled;
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo FROM disabled;
 
 -- name: ListLinksByOwner :many
 -- The first page of a user's links, newest first.
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 FROM links
 WHERE owner_id = @owner_id
 ORDER BY created_at DESC, id DESC
@@ -67,7 +68,7 @@ LIMIT @row_limit;
 -- The page after a cursor: links older than the last one seen. Two
 -- queries instead of one with an optional cursor, so each has one plan
 -- that uses links_owner_created_idx.
-SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason
+SELECT id, code, custom, url, created_at, expires_at, disabled_at, owner_id, disabled_reason, ios_url, android_url, geo
 FROM links
 WHERE owner_id = @owner_id
   AND (created_at, id) < (@before_created_at::timestamptz, @before_id::bigint)
@@ -79,7 +80,7 @@ LIMIT @row_limit;
 -- by the worker first, then the least recently checked. Disabled links
 -- have no link_checks row. Expired ones still do, until the caller
 -- forgets them.
-SELECT l.id, l.code, l.url, l.expires_at
+SELECT l.id, l.code, l.url, l.expires_at, l.ios_url, l.android_url, l.geo
 FROM link_checks c
 JOIN links l ON l.id = c.link_id
 WHERE c.checked_at IS NULL OR c.checked_at < @checked_before::timestamptz
