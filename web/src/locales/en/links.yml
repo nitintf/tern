@@ -108,6 +108,48 @@ create:
   previewNever: Never
   previewRedirect: Redirect
   idempotency: Pressing Create twice won't make two links. A retry of the same request returns the first link.
+  step:
+    destination: Destination
+    destinationHint: Where the short link sends people.
+    code: Short link
+    codeHint: A random code, or a word you pick.
+    expiry: Expiry
+    expiryHint: Optional. For links that should stop working on a date.
+    targeting: Targeting
+    targetingHint: Optional. Send people on iPhone or Android, or in some countries, somewhere else.
+    optional: Optional
+  routing: Where visitors go
+  routingEveryone: Everyone else
+  routingIos: iPhone and iPad
+  routingAndroid: Android
+  routingEmpty: Paste a destination to see it here.
+qr:
+  logo: Tern mark in the middle
+  color: Color
+  colors:
+    0d110f: Black
+    b8381f: Coral
+    1d4ed8: Blue
+    "166534": Green
+    6b21a8: Purple
+targeting:
+  title: Device and country targeting
+  hint: Send people on iPhone or Android, or in some countries, somewhere else.
+  ios: iOS destination
+  iosPlaceholder: https://apps.apple.com/app/id123456789
+  android: Android destination
+  androidPlaceholder: https://play.google.com/store/apps/details?id=com.example
+  geo: Country destinations
+  country: Country
+  countryUrl: Destination for this country
+  pickCountry: Pick a country
+  searchCountry: Search countries
+  noCountry: No country by that name.
+  addCountry: Add a country
+  remove: Remove this country
+  order: A device destination wins over a country one. Everyone else goes to the destination URL. Targeted links aren't cached by the CDN, since the answer differs per visitor.
+  detailTitle: Targeting
+  none: Everyone goes to the destination URL.
 detail:
   breadcrumb: Links
   customTag: Custom alias
@@ -142,6 +184,8 @@ disable:
   done: "{{link}} is disabled"
 validation:
   urlRequired: Enter the URL to shorten.
+  countryRequired: Pick a country.
+  countryTwice: That country is already listed.
   urlInvalid: Enter a full http or https URL.
   urlLong: Use at most {{urlMax}} characters.
   aliasRequired: Enter an alias, or switch to a random code.
@@ -155,6 +199,7 @@ validation:
 # Keyed by the API's error code.
 errors:
   invalid_url: Enter a full http or https URL.
+  invalid_target: One of the targeting destinations isn't valid.
   unsafe_url: Google Safe Browsing lists this URL as phishing or malware, so it can't be shortened.
   invalid_alias: That alias isn't allowed.
   code_taken: That alias is already taken.

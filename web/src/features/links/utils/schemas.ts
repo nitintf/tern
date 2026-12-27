@@ -22,7 +22,7 @@ export function aliasError(alias: string): string | null {
   return null;
 }
 
-function isHttpUrl(value: string): boolean {
+export function isHttpUrl(value: string): boolean {
   try {
     const u = new URL(value);
     return (u.protocol === "http:" || u.protocol === "https:") && !!u.host;
@@ -58,12 +58,26 @@ export const createLinkSchema = z
     expiry: z.enum(EXPIRY_PRESETS),
     /** A datetime-local value, used when expiry is "custom". */
     expiresAt: z.string(),
+    ios: z.string().trim(),
+    android: z.string().trim(),
+    geo: z.array(z.object({ country: z.string(), url: z.string().trim() })),
   })
   .superRefine((v, ctx) => {
     if (v.mode === "custom") {
       const err = aliasError(v.alias);
       if (err) ctx.addIssue({ code: "custom", path: ["alias"], message: err });
     }
+    for (const field of ["ios", "android"] as const) {
+      if (v[field] && !isHttpUrl(v[field])) ctx.addIssue({ code: "custom", path: [field], message: "links:validation.urlInvalid" });
+    }
+    const seen = new Set<string>();
+    v.geo.forEach((row, i) => {
+      if (!row.country) ctx.addIssue({ code: "custom", path: ["geo", i, "country"], message: "links:validation.countryRequired" });
+      else if (seen.has(row.country))
+        ctx.addIssue({ code: "custom", path: ["geo", i, "country"], message: "links:validation.countryTwice" });
+      seen.add(row.country);
+      if (!isHttpUrl(row.url)) ctx.addIssue({ code: "custom", path: ["geo", i, "url"], message: "links:validation.urlInvalid" });
+    });
     if (v.expiry === "custom") {
       if (!v.expiresAt) ctx.addIssue({ code: "custom", path: ["expiresAt"], message: "links:validation.expiryRequired" });
       else if (new Date(v.expiresAt) <= new Date())
@@ -79,6 +93,9 @@ export const createLinkDefaults: CreateLinkForm = {
   alias: "",
   expiry: "never",
   expiresAt: "",
+  ios: "",
+  android: "",
+  geo: [],
 };
 
 /** The request body for the form's values. */
@@ -88,6 +105,9 @@ export function toCreateInput(v: CreateLinkForm): CreateLinkInput {
     url: v.url,
     alias: v.mode === "custom" ? v.alias : undefined,
     expires_at: expires?.toISOString(),
+    ios: v.ios || undefined,
+    android: v.android || undefined,
+    geo: v.geo.length ? Object.fromEntries(v.geo.map((g) => [g.country, g.url])) : undefined,
   };
 }
 

@@ -14,6 +14,14 @@ export type Link = {
   expires_at?: string;
   disabled_at?: string;
   disabled_reason?: DisabledReason;
+} & Targets;
+
+/** Other destinations for visitors on iOS or Android, or in given countries. */
+export type Targets = {
+  ios?: string;
+  android?: string;
+  /** ISO country code, such as "DE", to URL. */
+  geo?: Record<string, string>;
 };
 
 export type LinksPage = {
@@ -26,4 +34,4 @@ export type CreateLinkInput = {
   url: string;
   alias?: string;
   expires_at?: string;
-};
+} & Targets;

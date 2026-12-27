@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Copy, Download, ExternalLink, Power } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { Copy, ExternalLink, Power } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SectionHead } from "@/components/layout/section-head";
 import { Breadcrumbs, TopBar } from "@/components/layout/top-bar";
@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button";
 import { linkQueryOptions } from "../api/queries";
 import type { Link } from "../api/types";
 import { copyWithToast } from "../utils/copy";
+import { countryName } from "../utils/countries";
 import { displayShortUrl, formatDateTime, isBlocked } from "../utils/format";
-import { downloadQr } from "../utils/qr-download";
 import { DisableLinkDialog } from "./disable-link-dialog";
-import { LinkQr } from "./link-qr";
+import { QrCard } from "./qr-card";
 import { ShortLink } from "./short-link";
 import { StatusBadge } from "./status-badge";
 
@@ -46,11 +46,38 @@ function Details({ link }: { link: Link }) {
   );
 }
 
+/** Where iOS, Android and some countries' visitors go instead. Nothing when the link has no targets. */
+function Targeting({ link }: { link: Link }) {
+  const { t } = useTranslation("links");
+  const rows: [string, string][] = [
+    ...(link.ios ? ([[t("targeting.ios"), link.ios]] as [string, string][]) : []),
+    ...(link.android ? ([[t("targeting.android"), link.android]] as [string, string][]) : []),
+    ...Object.entries(link.geo ?? {})
+      .map(([cc, url]) => [countryName(cc), url] as [string, string])
+      .sort((a, b) => a[0].localeCompare(b[0])),
+  ];
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label={t("targeting.detailTitle")} className="border-b">
+      <SectionHead title={t("targeting.detailTitle")} as="h3" />
+      <dl>
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex flex-col gap-1 border-b px-6 py-3 text-sm last:border-b-0">
+            <dt className="text-ink-muted">{k}</dt>
+            <dd className="truncate font-mono text-[13px]" title={v}>
+              {v}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function LinkDetailPage({ code, stats }: Props) {
   const { t } = useTranslation("links");
   const { data: link } = useSuspenseQuery(linkQueryOptions(code));
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const qrRef = useRef<SVGSVGElement>(null);
   const short = displayShortUrl(link.short_url);
   const qrName = `${short.replace(/[^\w-]+/g, "-")}-qr`;
 
@@ -114,26 +141,9 @@ export function LinkDetailPage({ code, stats }: Props) {
           <aside className="flex flex-col border-l">
             <section aria-label={t("detail.qr")} className="border-b">
               <SectionHead title={t("detail.qr")} as="h3" />
-              <div className="flex flex-col items-center gap-4 p-6">
-                <div className="border bg-white p-4">
-                  <LinkQr ref={qrRef} url={link.short_url} title={short} />
-                </div>
-                <div className="flex w-full [&>*+*]:border-l-0">
-                  {(["png", "svg"] as const).map((format) => (
-                    <Button
-                      key={format}
-                      variant="outline"
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => qrRef.current && void downloadQr(qrRef.current, qrName, format)}
-                    >
-                      <Download aria-hidden="true" />
-                      {t(format === "png" ? "detail.downloadPng" : "detail.downloadSvg")}
-                    </Button>
-                  ))}
-                </div>
-              </div>
+              <QrCard url={link.short_url} name={qrName} title={short} />
             </section>
+            <Targeting link={link} />
             <Details link={link} />
           </aside>
         </div>
